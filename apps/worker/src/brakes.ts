@@ -100,6 +100,21 @@ export async function checkBrakes(
       log(`brake ${c.label}: refused (${v.reason}, ttl ${v.ttl}s)`);
     }
   }
+  // ENS is the source of truth for an active pause: re-check the honoured brake on-chain each cycle, so the
+  // pause ends when the subname expires on Sepolia, not when the local clock (which can lag block time) says so.
+  // The local deadline stays as an upper bound. If ENS can't be reached, keep pausing until that deadline
+  // (pausing is the safe direction).
+  if (state.pausedUntil !== undefined && now < state.pausedUntil && state.pausedBy && ens && !seen.has(state.pausedBy)) {
+    try {
+      const still = await ens.verifyBrake(state.pausedBy, new Set(state.used.filter((l) => l !== state.pausedBy)));
+      if (!still.ok) {
+        log(`brake ${state.pausedBy}: pause ended on ENS (${still.reason}, ttl ${still.ttl}s)`);
+        state.pausedUntil = now;
+      }
+    } catch {
+      /* keep the local deadline */
+    }
+  }
   if (state.pausedUntil !== undefined && now >= state.pausedUntil) {
     delete state.pausedUntil;
     delete state.pausedBy;

@@ -188,6 +188,20 @@ describe("brakes", () => {
     expect(out2.logs[0].ok).toBe(true);
   });
 
+  it("an active pause ends when ENS says the brake expired, even if the local deadline hasn't passed", async () => {
+    const out1 = await checkBrakes({ verifyBrake: async () => ok() }, [{ label: "g-aaaa0001" }], undefined, NOW, 600);
+    expect(out1.paused).toBe(true);
+    const expired = { verifyBrake: async () => ({ ok: false, reason: "no-owner", ttl: -3 }) as BrakeVerdict };
+    const out2 = await checkBrakes(expired, [], out1.state, NOW + 30, 600);
+    expect(out2.paused).toBe(false);
+  });
+
+  it("an active pause survives an ENS outage until its local deadline", async () => {
+    const out1 = await checkBrakes({ verifyBrake: async () => ok() }, [{ label: "g-aaaa0001" }], undefined, NOW, 600);
+    const down = { verifyBrake: async (): Promise<BrakeVerdict> => { throw new Error("rpc down"); } };
+    expect((await checkBrakes(down, [], out1.state, NOW + 30, 600)).paused).toBe(true);
+  });
+
   it("a brake that cannot be verified (RPC error) does not pause", async () => {
     const out = await checkBrakes(
       { verifyBrake: async () => { throw new Error("rpc down"); } },
