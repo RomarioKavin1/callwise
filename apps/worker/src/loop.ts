@@ -3,6 +3,7 @@ import { makeAgent } from "./agent.js";
 import { bandSourceFromArgs } from "./band.js";
 import { BRAKES_PATH, cooldownFromEnv, drainBrakeQueue, readBrakeQueue } from "./brakes.js";
 import { runCycle } from "./runCycle.js";
+import { startApi } from "./api.js";
 
 // Long-running worker: one cycle every $HEARSAY_INTERVAL_S (default 300 s). A brake claim landing in
 // .brakes.json triggers a cycle within ~$HEARSAY_BRAKE_POLL_S (default 5 s), so a pause takes effect
@@ -13,6 +14,7 @@ const POLL_S = Number(process.env.HEARSAY_BRAKE_POLL_S || 5);
 const ts = () => new Date().toISOString();
 
 const agent = await makeAgent();
+const api = process.env.HEARSAY_API === "0" ? null : startApi();
 let running = false;
 let stopping = false;
 let nextAt = 0;
@@ -49,6 +51,7 @@ for (const sig of ["SIGTERM", "SIGINT"] as const) {
   process.on(sig, () => {
     stopping = true;
     console.log(`${ts()} ${sig}: stopping after the current cycle`);
+    api?.close();
     const wait = () => (running ? setTimeout(wait, 500) : (agent.client.close(), process.exit(0)));
     wait();
   });

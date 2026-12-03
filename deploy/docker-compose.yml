@@ -12,9 +12,26 @@ services:
     env_file: ./.env
     environment:
       HEARSAY_DATA_DIR: /data
+      HEARSAY_API_PORT: "8787"
     volumes:
       - ./data:/data
+    expose:
+      - "8787"          # internal to this compose network only; no host port is published
     mem_limit: 768m
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
+
+  # Cloudflare quick tunnel: an outbound-only connection that gives a public https://*.trycloudflare.com URL
+  # for the worker API. Opens no inbound ports. The URL changes if this container is recreated; get it with:
+  #   docker compose logs tunnel | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1
+  tunnel:
+    image: cloudflare/cloudflared:2026.10.7
+    container_name: hearsay-tunnel
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --url http://worker:8787
+    depends_on: [worker]
+    mem_limit: 128m
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "2" }
