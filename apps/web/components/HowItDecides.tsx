@@ -123,7 +123,7 @@ export function HowItDecides({ digest }: { digest: EvalDigest }) {
           <li>Testnet USDC is counted at $1.</li>
           <li>Testnet pool prices are not real, so the wallet is priced with mainnet Chainlink HBAR/USD; spot is a SaucerSwap mainnet quote.</li>
           <li>The buy leg (USDC to HBAR) is disabled. Below the band the decider would buy; the worker records a hold with the reason &ldquo;buy leg not enabled&rdquo;.</li>
-          <li>Panes 1 and 2 above are recorded runs from research done before the event, not live agents.</li>
+          <li>Bays 1 and 2 above are live model calls (Claude Haiku 5.5), but their tool calls are a dry run: checked by their policy and shown, never signed or broadcast. Hearsay&rsquo;s bay uses the real reader and decider on the live state; nothing is executed from the scene.</li>
         </ul>
       </div>
     </section>

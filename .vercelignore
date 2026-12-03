@@ -20,3 +20,4 @@
 /packages/*/*
 !/packages/*/package.json
 !/packages/reader/eval-results.json
+!/packages/twins/scene-eval.json

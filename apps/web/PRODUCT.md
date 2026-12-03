@@ -26,7 +26,7 @@ Allowlists stop theft; they don't stop obedience. Hearsay makes "a relayed messa
 
 ## Operating Context
 
-Live worker on OCI with a public status/brake API; HCS topic 0.0.11716329 on Hedera testnet; ENS name on Sepolia (ENSv2) read through the Universal Resolver; recorded pre-event relay tests (Claude Haiku and Sonnet, 3 runs each).
+Live worker on OCI with a public status/brake API; HCS topic 0.0.11716329 on Hedera testnet; ENS name on Sepolia (ENSv2) read through the Universal Resolver; a live three-agent scene (`POST /scene`, Claude Haiku 5.5; twin tool calls are a dry run, never broadcast) and its 8-case eval (`packages/twins/scene-eval.json`).
 
 ## Capabilities and Constraints
 
@@ -36,7 +36,7 @@ Live worker on OCI with a public status/brake API; HCS topic 0.0.11716329 on Hed
 
 ## Evidence on Hand
 
-`packages/reader/eval-results.json` (12-case reader eval), the live HCS chain, the live `/status` API, recorded relay results from pre-event research. No users, testimonials or metrics beyond these exist; none may be fabricated.
+`packages/reader/eval-results.json` (12-case reader eval), the live HCS chain, the live `/status` API, the live scene eval (`packages/twins/scene-eval.json`, served at `/scene/eval`). No users, testimonials or metrics beyond these exist; none may be fabricated.
 
 ## Product Principles
 

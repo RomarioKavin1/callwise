@@ -7,6 +7,7 @@ import { LivePanel } from "@/components/LivePanel";
 import { Scene } from "@/components/Scene";
 import { TopBar } from "@/components/TopBar";
 import { evalDigest } from "@/lib/eval";
+import { sceneEvalDigest } from "@/lib/sceneEval";
 import { StatusProvider } from "@/lib/status";
 
 // Checked 4 Dec 2026: the Sepolia ENS app opens ENSv2 names and shows their records.
@@ -26,7 +27,7 @@ export default function Home() {
               Hearsay is a Hedera DeFi agent that treats every input as testimony, never an order. Its owner speaks only through ENS, and every decision is on HCS.
             </p>
           </section>
-          <Scene relay={digest.relay} summary={digest.summary} />
+          <Scene relay={digest.relay} initialEval={sceneEvalDigest()} />
           <LivePanel />
           <Brake />
           <Feed />

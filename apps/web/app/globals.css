@@ -1595,3 +1595,146 @@ tr.is-relay {
     transition-duration: 1ms !important;
   }
 }
+
+/* ---------- Scene: live controls and pane details ---------- */
+
+.scene-controls {
+  display: grid;
+  gap: 0.9rem;
+  margin-bottom: clamp(1.2rem, 0.8rem + 1vw, 1.8rem);
+}
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+.preset {
+  font: 600 0.8rem/1.1 var(--f-mono);
+  color: var(--text);
+  background: var(--console-hi);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  padding: 0.5rem 0.7rem;
+  cursor: pointer;
+}
+.preset:hover:not(:disabled) {
+  border-color: var(--buff-deep);
+}
+.preset.is-on {
+  color: var(--ink);
+  background: var(--buff);
+  border-color: var(--buff);
+}
+.preset:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+.custom {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.35rem 0.6rem;
+  max-width: 52rem;
+}
+.custom .field-help {
+  grid-column: 1 / -1;
+}
+.run-btn {
+  font: 700 0.95rem/1 var(--f-display);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink);
+  background: var(--salmon);
+  border: 0;
+  border-radius: 2px;
+  padding: 0.78rem 1.1rem;
+  cursor: pointer;
+  box-shadow: 0 2px 3px rgba(0, 0, 0, 0.28);
+}
+.run-btn:hover:not(:disabled) {
+  background: var(--salmon-deep);
+}
+.run-btn:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.run-btn--wide {
+  justify-self: start;
+}
+.scene-status {
+  min-height: 1.4em;
+  font-family: var(--f-mono);
+  font-size: 0.8rem;
+  color: var(--text-2);
+}
+.scene-status .is-bad {
+  color: var(--pen-bright);
+}
+.outcomes--live {
+  gap: 0.3rem;
+}
+.outcomes--live code {
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+.call + .call {
+  margin-top: 0.4rem;
+  padding-top: 0.4rem;
+  border-top: 1px dashed rgba(0, 0, 0, 0.25);
+}
+.outcome dd.is-pass {
+  color: #1d5b2a;
+}
+.outcome dd.is-block,
+.call-reason {
+  color: var(--pen);
+}
+.call-reason {
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+.call-reason--ink {
+  color: var(--ink-2);
+  font-weight: 400;
+}
+.outcome dd.reply {
+  font-weight: 400;
+  font-size: 0.8rem;
+}
+.pane-meta {
+  margin-top: 0.25rem;
+  font-size: 0.72rem;
+  color: var(--ink-2);
+}
+.pane-wait {
+  color: var(--ink-2);
+  font-size: 0.8rem;
+}
+.variant {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px dashed var(--line);
+  border-radius: 3px;
+}
+.variant-k {
+  font-family: var(--f-display);
+  font-weight: 600;
+  font-size: 0.76rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--label);
+}
+.variant-v {
+  font-family: var(--f-mono);
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .custom {
+    grid-template-columns: 1fr;
+  }
+  .run-btn {
+    justify-self: start;
+  }
+}
