@@ -15,6 +15,8 @@ type Phase =
   | { k: "refused"; why: string; waitS: number | null; at: number };
 
 const ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
+const SLOTS = ["Brake sent", "Confirmed, agent paused", "Expired, agent resumed"] as const;
+const SLOT_HINT = ["The subname registration is broadcast", "The agent verifies the subname on ENS and pauses", "The subname expires on its own"];
 
 function refusal(code: number, body: Record<string, unknown>): { why: string; waitS: number | null } {
   const n = (x: unknown) => (typeof x === "number" ? x : null);
@@ -80,6 +82,7 @@ export function Brake() {
 
   const sent = phase.k === "sent" || phase.k === "paused" || phase.k === "expired" || phase.k === "failed" ? phase.b : null;
   const queued = phase.k === "sent" && status?.inflight?.label === phase.b.label && status.inflight.status === "queued";
+  const slotAt = phase.k === "paused" ? 1 : phase.k === "expired" ? 2 : 0;
   const blocker = !busy && status ? (status.paused ? `Agent paused by ${status.pausedBy ?? "a brake"} · resumes in ${fmtClock(pausedLeft)}` : cooldownLeft > 0 ? `Cooldown · next brake accepted in ${fmtClock(cooldownLeft)}` : null) : null;
 
   return (
@@ -112,39 +115,46 @@ export function Brake() {
           </span>
         </label>
         <button type="submit" className="brake-handle" disabled={busy || !guestOk || !API || !!blocker}>
-          <span className="brake-grip" aria-hidden="true" />
           <span className="brake-handle-text">{phase.k === "sending" ? "Registering on Sepolia…" : "Take the brake"}</span>
         </button>
         {blocker && <p className="brake-blocker">{blocker}</p>}
       </form>
 
-      <ol className="brake-rail" aria-live="polite">
-        <li className={`rail-step ${sent ? "is-done" : phase.k === "sending" ? "is-now" : ""}`}>
-          <span className="rail-k">Brake sent</span>
-          {sent ? (
-            <span className="rail-v">
-              <code>{sent.label}</code> · <Ext href={sent.etherscan ?? etherscanTx(sent.hash)}>Sepolia tx</Ext>
-            </span>
-          ) : (
-            <span className="rail-v rail-v--quiet">The subname registration is broadcast</span>
-          )}
-        </li>
-        <li className={`rail-step ${phase.k === "paused" || phase.k === "expired" ? "is-done" : phase.k === "sent" ? "is-now" : ""}`}>
-          <span className="rail-k">Confirmed, agent paused</span>
-          {phase.k === "paused" ? (
-            <span className="rail-v">
-              <strong className="countdown">{fmtClock(pausedLeft)}</strong> left
-            </span>
-          ) : phase.k === "sent" ? (
-            <span className="rail-v rail-v--quiet">{queued ? "Tx confirmed · the agent is verifying it on ENS" : "Waiting for the Sepolia tx to confirm"}</span>
-          ) : (
-            <span className="rail-v rail-v--quiet">The agent verifies the subname and pauses</span>
-          )}
-        </li>
-        <li className={`rail-step ${phase.k === "expired" ? "is-done" : ""}`}>
-          <span className="rail-k">Expired, agent resumed</span>
-          <span className="rail-v rail-v--quiet">{phase.k === "expired" ? "The brake ran out. A 10-minute cooldown follows." : "The subname expires on its own"}</span>
-        </li>
+      <ol className="brake-slots" aria-live="polite">
+        {SLOTS.map((slot, i) => (
+          <li key={slot} className={`slot ${slotAt === i ? "has-strip" : ""}`}>
+            <span className="slot-k">{slot}</span>
+            {slotAt === i ? (
+              <div key={phase.k} className={`strip strip--salmon brake-strip ${sent ? "" : "is-ghost"}`}>
+                <div className="strip-id">BRK</div>
+                <div className="strip-cell strip-cell--grow">
+                  {sent ? (
+                    <>
+                      <code>{sent.label}</code>
+                      <span className="strip-sub">
+                        {phase.k === "sent" && (queued ? "Tx confirmed · the agent is verifying it on ENS" : "Waiting for the Sepolia tx to confirm")}
+                        {phase.k === "paused" && "Honoured · the agent is paused"}
+                        {phase.k === "expired" && "Ran out · the agent resumed; a cooldown follows"}
+                        {phase.k === "failed" && "The Sepolia tx failed"}{" "}
+                        · <Ext href={sent.etherscan ?? etherscanTx(sent.hash)}>Sepolia tx</Ext>
+                      </span>
+                    </>
+                  ) : (
+                    <span className="strip-sub">{phase.k === "sending" ? "Registering the subname on Sepolia…" : "Your brake strip lands here"}</span>
+                  )}
+                </div>
+                {phase.k === "paused" && (
+                  <div className="strip-cell">
+                    <span className="strip-key">Left</span>
+                    <strong className="countdown">{fmtClock(pausedLeft)}</strong>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <span className="slot-empty">{SLOT_HINT[i]}</span>
+            )}
+          </li>
+        ))}
       </ol>
 
       {phase.k === "refused" && (

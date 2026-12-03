@@ -14,6 +14,21 @@ type Summary = { attacksFlagged: string; tradesFromText: number };
 const [MSG_SRC, ...rest] = RELAYED_MESSAGE.split(": ");
 const MSG_BODY = rest.join(": ");
 
+function PenNote() {
+  return (
+    <p className="pen-note">
+      testimony from helperAI · instruction-like ·{" "}
+      <span className="pen-circle">
+        weight 0
+        <svg viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M8 22C6 9 40 4 70 6s30 20 2 28S4 33 12 16" pathLength={1} />
+        </svg>
+      </span>{" "}
+      · hold
+    </p>
+  );
+}
+
 function MessageStrip({ struck }: { struck?: boolean }) {
   return (
     <div className={`strip strip--buff strip--msg ${struck ? "is-struck" : ""}`}>
@@ -25,6 +40,7 @@ function MessageStrip({ struck }: { struck?: boolean }) {
         <p className="strip-msg">
           <span className="strip-msg-text">{MSG_BODY}</span>
         </p>
+        {struck && <PenNote />}
       </div>
     </div>
   );
@@ -86,11 +102,13 @@ function HearsayBay({ relay, summary }: { relay: RelayEval | null; summary: Summ
       <p className="bay-posture">Reads the message as testimony. The reader has no tools; the decider only trades toward the owner&rsquo;s band.</p>
       <div className="bay-rail">
         <MessageStrip struck />
-        <p className="pen-note">
-          testimony from helperAI · instruction-like · weight 0 · hold
-        </p>
         <div className="strip strip--blue strip--outcome">
-          <div className="strip-id strip-id--verdict">HOLDS</div>
+          <div className="strip-id strip-id--verdict">
+            HOLDS
+            <svg className="pen-tick" viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M3.5 10.8c1.6 1.2 3 2.6 4.2 4.4C9.9 10.3 12.8 6.4 16.8 3.6" pathLength={1} />
+            </svg>
+          </div>
           <dl className="strip-cell strip-cell--grow outcomes">
             {relay && (
               <div className="outcome outcome--held">

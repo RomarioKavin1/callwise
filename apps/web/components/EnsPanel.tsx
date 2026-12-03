@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { ENS_FALLBACK, etherscanAddr } from "@/lib/config";
+import { ENS_FALLBACK, RECORD_KEYS, etherscanAddr } from "@/lib/config";
 import { readEns, type EnsRead } from "@/lib/ens";
 import { useStatus } from "@/lib/status";
 import { Ext, short } from "./bits";
@@ -50,7 +50,16 @@ export function EnsPanel({ ensAppBase }: { ensAppBase: string | null }) {
             </button>
           </div>
           {err && <p className="feed-empty">Could not read ENS ({err}).</p>}
-          {!read && !err && <p className="feed-empty">{name ? "Reading from Sepolia…" : "Waiting for the agent to report its name…"}</p>}
+          {!read && !err && (
+            <dl className="records records--ghost" aria-live="polite">
+              {RECORD_KEYS.map((k, i) => (
+                <div key={k} className="record">
+                  <dt>{k}</dt>
+                  <dd className="quiet">{i === 0 ? (name ? "reading from Sepolia…" : "waiting for the agent's name…") : ""}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
           {read && (
             <dl className="records">
               {read.records.map((r) => (

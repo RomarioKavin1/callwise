@@ -39,31 +39,23 @@ export function LivePanel() {
 
       {status && (
         <div className="board">
-          <div className={`state-row ${paused ? "state-row--paused" : ""}`}>
-            <div className="state-cell">
-              <span className="k">Cycle</span>
-              <span className="v v--big">{status.cycle ?? "—"}</span>
+          <div className={`strip strip--blue strip--run ${paused ? "is-paused" : ""}`}>
+            <div className="strip-id">
+              <span className="strip-id-k">STATE</span>
+              {paused ? "PSD" : "RUN"}
             </div>
-            <div className="state-cell">
-              <span className="k">State</span>
-              <span className="v">
-                {paused ? (
-                  <>
-                    <strong className="pen-ink">Paused</strong> {fmtClock(pausedLeft)} left
-                  </>
-                ) : (
-                  "Running"
-                )}
-              </span>
-              {paused && status.pausedBy && <span className="sub">by brake {status.pausedBy}</span>}
+            <div className="strip-cell strip-cell--grow">
+              <span className="strip-key">Agent</span>
+              <span className="strip-val">{paused ? `Paused · ${fmtClock(pausedLeft)} left` : "Running"}</span>
+              {paused && status.pausedBy && <span className="strip-sub">by brake {status.pausedBy}</span>}
             </div>
-            <div className="state-cell">
-              <span className="k">Brake cooldown</span>
-              <span className="v">{cooldownLeft > 0 ? fmtClock(cooldownLeft) : "none"}</span>
+            <div className="strip-cell">
+              <span className="strip-key">Brake cooldown</span>
+              <span className="strip-val">{cooldownLeft > 0 ? fmtClock(cooldownLeft) : "none"}</span>
             </div>
-            <div className="state-cell">
-              <span className="k">Brakes queued</span>
-              <span className="v">{status.queued}</span>
+            <div className="strip-cell">
+              <span className="strip-key">Brakes queued</span>
+              <span className="strip-val">{status.queued}</span>
             </div>
           </div>
 

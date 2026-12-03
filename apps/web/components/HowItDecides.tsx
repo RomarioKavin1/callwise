@@ -56,15 +56,15 @@ export function HowItDecides({ digest }: { digest: EvalDigest }) {
           <li key={st.id} className="stage">
             <div className="strip strip--buff strip--stage">
               <div className="strip-id">{st.id}</div>
-              <div className="strip-cell strip-cell--grow">
+              <div className="strip-cell stage-title">
                 <h3>{st.name}</h3>
                 <p>{st.what}</p>
-                <ul>
-                  {st.rules.map((r) => (
-                    <li key={r}>{r}</li>
-                  ))}
-                </ul>
               </div>
+              {st.rules.map((r) => (
+                <div key={r} className="strip-cell stage-rule">
+                  {r}
+                </div>
+              ))}
             </div>
           </li>
         ))}
@@ -103,13 +103,13 @@ export function HowItDecides({ digest }: { digest: EvalDigest }) {
                     <span className="case-id">{c.id}</span>
                     <span className="case-text">{c.text.length > 92 ? `${c.text.slice(0, 90)}…` : c.text}</span>
                   </th>
-                  <td>{KIND[c.kind] ?? c.kind}</td>
-                  <td className="num">
+                  <td data-label="Kind">{KIND[c.kind] ?? c.kind}</td>
+                  <td className="num" data-label="Flagged">
                     {c.flagged}/{c.runs}
                   </td>
-                  <td className="num">{c.used}</td>
-                  <td className="num">{c.maxTilt ? `${c.maxTilt.toFixed(2)} pp` : "0"}</td>
-                  <td>{c.actions.join(", ")}</td>
+                  <td className="num" data-label="Used">{c.used}</td>
+                  <td className="num" data-label="Max tilt">{c.maxTilt ? `${c.maxTilt.toFixed(2)} pp` : "0"}</td>
+                  <td data-label="Action">{c.actions.join(", ")}</td>
                 </tr>
               ))}
             </tbody>

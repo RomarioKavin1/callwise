@@ -25,8 +25,16 @@ export function Feed() {
           {checked.length < items.length ? " (the oldest record's parent is outside the window)" : ""}.
         </p>
       )}
-      {error && !items && <p className="feed-empty">The mirror node did not answer ({error}). Retrying every 15 seconds.</p>}
-      {!items && !error && <p className="feed-empty">Reading the topic…</p>}
+      {!items && (
+        <ol className="log" aria-live="polite">
+          {[0, 1, 2, 3].map((i) => (
+            <li key={i} className="log-strip log-strip--ghost">
+              <span className="log-seq">#</span>
+              <span className="log-ghost-text">{i === 0 ? (error ? `The mirror node did not answer (${error}). Retrying every 15 seconds.` : "Reading the topic from the mirror node…") : ""}</span>
+            </li>
+          ))}
+        </ol>
+      )}
 
       {items && (
         <ol className="log">
