@@ -9,4 +9,4 @@ RUN pnpm install --frozen-lockfile --filter worker...
 ENV NODE_ENV=production HEARSAY_DATA_DIR=/data
 USER node
 WORKDIR /app/apps/worker
-CMD ["pnpm", "exec", "tsx", "src/loop.ts"]
+CMD ["node_modules/.bin/tsx", "src/loop.ts"]

@@ -41,7 +41,14 @@ let loaded = false;
 /** Merge .env into process.env (existing process.env values win). */
 export function loadEnv(): Record<string, string> {
   if (!loaded) {
-    const vars = parseEnv(readFileSync(findEnvFile(), "utf8"));
+    let file: string | null = null;
+    try {
+      file = findEnvFile();
+    } catch (e) {
+      // No .env file (e.g. in the container, where docker passes the variables in): use process.env as is.
+      if (!process.env.ENS_NAME && !process.env.SEPOLIA_RPC) throw e;
+    }
+    const vars = file ? parseEnv(readFileSync(file, "utf8")) : {};
     for (const [k, v] of Object.entries(vars)) {
       if (process.env[k] === undefined || process.env[k] === "") process.env[k] = v;
     }
