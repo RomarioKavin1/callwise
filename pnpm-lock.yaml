@@ -8,6 +8,43 @@ importers:
 
   .: {}
 
+  apps/callwise-market:
+    dependencies:
+      '@hiero-ledger/sdk':
+        specifier: ^2.91.0
+        version: 2.91.0
+      '@x402/core':
+        specifier: ^2.33.0
+        version: 2.33.0
+      '@x402/fetch':
+        specifier: ^2.33.0
+        version: 2.33.0
+      '@x402/hedera':
+        specifier: ^2.33.0
+        version: 2.33.0(protobufjs@8.6.6)
+      callwise-ens:
+        specifier: workspace:*
+        version: link:../../packages/callwise-ens
+      dotenv:
+        specifier: ^18.0.10
+        version: 18.0.10
+      ethers:
+        specifier: ^6.17.0
+        version: 6.17.0
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(tsx@4.23.15))
+
   apps/callwise-web:
     dependencies:
       next:
@@ -121,6 +158,44 @@ importers:
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(tsx@4.23.15))
+
+  packages/callwise-contracts:
+    dependencies:
+      '@hiero-ledger/sdk':
+        specifier: ^2.91.0
+        version: 2.91.0
+      dotenv:
+        specifier: ^18.0.10
+        version: 18.0.10
+      ethers:
+        specifier: ^6.17.0
+        version: 6.17.0
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+
+  packages/callwise-ens:
+    dependencies:
+      ethers:
+        specifier: ^6.13.4
+        version: 6.17.0
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.0
+        version: 22.20.7
+      tsx:
+        specifier: ^4.19.2
+        version: 4.23.15
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
 
   packages/ens:
     dependencies:
@@ -3556,7 +3631,7 @@ snapshots:
 
   '@emnapi/runtime@1.11.3':
     dependencies:
-      tslib: 2.7.0
+      tslib: 2.9.1
     optional: true
 
   '@esbuild/aix-ppc64@0.28.2':

@@ -1,0 +1,28 @@
+{
+  "name": "callwise-contracts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./deployments/testnet.json": "./deployments/testnet.json"
+  },
+  "scripts": {
+    "build": "cd contracts && forge build && cd .. && tsx scripts/gen-abi.ts",
+    "test": "cd contracts && forge test",
+    "deploy": "tsx scripts/deploy.ts",
+    "smoke": "tsx scripts/smoke.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@hiero-ledger/sdk": "^2.91.0",
+    "dotenv": "^18.0.10",
+    "ethers": "^6.17.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
