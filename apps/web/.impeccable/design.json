@@ -1,0 +1,510 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-03T20:13:01.961852+00:00",
+  "title": "Design System: Hearsay",
+  "extensions": {
+    "colorMeta": {
+      "ground": {
+        "role": "neutral",
+        "displayName": "Silver-Lilac Ground",
+        "canonical": "#eceaf3",
+        "tonalRamp": [
+          "oklch(15% 0.002 296)",
+          "oklch(26% 0.002 296)",
+          "oklch(38% 0.002 296)",
+          "oklch(49% 0.003 296)",
+          "oklch(61% 0.006 296)",
+          "oklch(72% 0.008 296)",
+          "oklch(84% 0.010 296)",
+          "oklch(95% 0.012 296)"
+        ]
+      },
+      "ground-2": {
+        "role": "neutral",
+        "displayName": "Deep Ground",
+        "canonical": "#e2dff0",
+        "tonalRamp": [
+          "oklch(15% 0.003 294)",
+          "oklch(26% 0.003 294)",
+          "oklch(38% 0.003 294)",
+          "oklch(49% 0.008 294)",
+          "oklch(61% 0.012 294)",
+          "oklch(72% 0.016 294)",
+          "oklch(84% 0.020 294)",
+          "oklch(95% 0.022 294)"
+        ]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Paper",
+        "canonical": "#fbfbff",
+        "tonalRamp": [
+          "oklch(15% 0.001 286)",
+          "oklch(26% 0.001 286)",
+          "oklch(38% 0.001 286)",
+          "oklch(49% 0.001 286)",
+          "oklch(61% 0.002 286)",
+          "oklch(72% 0.003 286)",
+          "oklch(84% 0.004 286)",
+          "oklch(95% 0.005 286)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#14142b",
+        "tonalRamp": [
+          "oklch(15% 0.041 282)",
+          "oklch(26% 0.041 282)",
+          "oklch(38% 0.033 282)",
+          "oklch(49% 0.024 282)",
+          "oklch(61% 0.016 282)",
+          "oklch(72% 0.008 282)",
+          "oklch(84% 0.007 282)",
+          "oklch(95% 0.007 282)"
+        ]
+      },
+      "ink-2": {
+        "role": "neutral",
+        "displayName": "Soft Ink",
+        "canonical": "#45456a",
+        "tonalRamp": [
+          "oklch(15% 0.036 283)",
+          "oklch(26% 0.048 283)",
+          "oklch(38% 0.059 283)",
+          "oklch(49% 0.053 283)",
+          "oklch(61% 0.042 283)",
+          "oklch(72% 0.031 283)",
+          "oklch(84% 0.019 283)",
+          "oklch(95% 0.009 283)"
+        ]
+      },
+      "blue": {
+        "role": "primary",
+        "displayName": "Electric Blue",
+        "canonical": "#1f3dff",
+        "tonalRamp": [
+          "oklch(15% 0.122 266)",
+          "oklch(26% 0.173 266)",
+          "oklch(38% 0.224 266)",
+          "oklch(49% 0.275 266)",
+          "oklch(61% 0.232 266)",
+          "oklch(72% 0.181 266)",
+          "oklch(84% 0.130 266)",
+          "oklch(95% 0.079 266)"
+        ]
+      },
+      "blue-hi": {
+        "role": "primary",
+        "displayName": "Blue Highlight",
+        "canonical": "#5a74ff",
+        "tonalRamp": [
+          "oklch(15% 0.053 271)",
+          "oklch(26% 0.091 271)",
+          "oklch(38% 0.129 271)",
+          "oklch(49% 0.167 271)",
+          "oklch(61% 0.205 271)",
+          "oklch(72% 0.172 271)",
+          "oklch(84% 0.134 271)",
+          "oklch(95% 0.096 271)"
+        ]
+      },
+      "blue-deep": {
+        "role": "primary",
+        "displayName": "Blue Deep",
+        "canonical": "#1328c4",
+        "tonalRamp": [
+          "oklch(15% 0.138 266)",
+          "oklch(26% 0.181 266)",
+          "oklch(38% 0.223 266)",
+          "oklch(49% 0.201 266)",
+          "oklch(61% 0.158 266)",
+          "oklch(72% 0.115 266)",
+          "oklch(84% 0.073 266)",
+          "oklch(95% 0.035 266)"
+        ]
+      },
+      "lime": {
+        "role": "secondary",
+        "displayName": "Acid Lime",
+        "canonical": "#c8ff3d",
+        "tonalRamp": [
+          "oklch(15% 0.032 125)",
+          "oklch(26% 0.032 125)",
+          "oklch(38% 0.032 125)",
+          "oklch(49% 0.065 125)",
+          "oklch(61% 0.104 125)",
+          "oklch(72% 0.143 125)",
+          "oklch(84% 0.183 125)",
+          "oklch(95% 0.208 125)"
+        ]
+      },
+      "lime-deep": {
+        "role": "secondary",
+        "displayName": "Lime Deep",
+        "canonical": "#9fdb00",
+        "tonalRamp": [
+          "oklch(15% 0.032 127)",
+          "oklch(26% 0.032 127)",
+          "oklch(38% 0.062 127)",
+          "oklch(49% 0.101 127)",
+          "oklch(61% 0.139 127)",
+          "oklch(72% 0.178 127)",
+          "oklch(84% 0.206 127)",
+          "oklch(95% 0.167 127)"
+        ]
+      },
+      "pink": {
+        "role": "tertiary",
+        "displayName": "Hot Pink",
+        "canonical": "#ff3da8",
+        "tonalRamp": [
+          "oklch(15% 0.037 352)",
+          "oklch(26% 0.081 352)",
+          "oklch(38% 0.125 352)",
+          "oklch(49% 0.170 352)",
+          "oklch(61% 0.215 352)",
+          "oklch(72% 0.228 352)",
+          "oklch(84% 0.184 352)",
+          "oklch(95% 0.139 352)"
+        ]
+      },
+      "pink-ink": {
+        "role": "tertiary",
+        "displayName": "Pink Ink",
+        "canonical": "#b8006b",
+        "tonalRamp": [
+          "oklch(15% 0.089 356)",
+          "oklch(26% 0.127 356)",
+          "oklch(38% 0.165 356)",
+          "oklch(49% 0.203 356)",
+          "oklch(61% 0.177 356)",
+          "oklch(72% 0.139 356)",
+          "oklch(84% 0.100 356)",
+          "oklch(95% 0.062 356)"
+        ]
+      },
+      "lilac": {
+        "role": "tertiary",
+        "displayName": "Lilac",
+        "canonical": "#b79bff",
+        "tonalRamp": [
+          "oklch(15% 0.021 296)",
+          "oklch(26% 0.031 296)",
+          "oklch(38% 0.057 296)",
+          "oklch(49% 0.083 296)",
+          "oklch(61% 0.109 296)",
+          "oklch(72% 0.135 296)",
+          "oklch(84% 0.124 296)",
+          "oklch(95% 0.098 296)"
+        ]
+      },
+      "cyan": {
+        "role": "tertiary",
+        "displayName": "Sky Cyan",
+        "canonical": "#8fe3ff",
+        "tonalRamp": [
+          "oklch(15% 0.014 221)",
+          "oklch(26% 0.014 221)",
+          "oklch(38% 0.019 221)",
+          "oklch(49% 0.035 221)",
+          "oklch(61% 0.052 221)",
+          "oklch(72% 0.068 221)",
+          "oklch(84% 0.085 221)",
+          "oklch(95% 0.079 221)"
+        ]
+      },
+      "silver": {
+        "role": "neutral",
+        "displayName": "Silver",
+        "canonical": "#d9dce6",
+        "tonalRamp": [
+          "oklch(15% 0.002 273)",
+          "oklch(26% 0.002 273)",
+          "oklch(38% 0.002 273)",
+          "oklch(49% 0.005 273)",
+          "oklch(61% 0.008 273)",
+          "oklch(72% 0.010 273)",
+          "oklch(84% 0.013 273)",
+          "oklch(95% 0.013 273)"
+        ]
+      },
+      "bad": {
+        "role": "neutral",
+        "displayName": "Alarm Red",
+        "canonical": "#c0142f",
+        "tonalRamp": [
+          "oklch(15% 0.082 22)",
+          "oklch(26% 0.119 22)",
+          "oklch(38% 0.155 22)",
+          "oklch(49% 0.191 22)",
+          "oklch(61% 0.170 22)",
+          "oklch(72% 0.134 22)",
+          "oklch(84% 0.097 22)",
+          "oklch(95% 0.061 22)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Hero line only; second sentence in Electric Blue on its own line."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Section titles, paired with a chrome deco object."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Benefit cards, brake heading, order-bubble message."
+      },
+      "numeral": {
+        "displayName": "Numeral",
+        "purpose": "Proof stats and live balance, optionally on a lime or pink highlighter band."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Paragraphs and support lines (~44ch)."
+      },
+      "label": {
+        "displayName": "Pixel Label",
+        "purpose": "Buttons, chips, window titles, pills, tags, disclosure summaries."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Hashes, addresses, cycle/sequence/time, table numerals."
+      }
+    },
+    "gradients": [
+      {
+        "name": "chrome",
+        "value": "linear-gradient(180deg,#ffffff 0%,#e4e6ee 30%,#9aa0b4 48%,#4a4e60 52%,#c6cad8 60%,#f5f6fb 85%,#c2c6d4 100%)",
+        "purpose": "Hard chrome band for objects."
+      },
+      {
+        "name": "chrome-soft",
+        "value": "linear-gradient(180deg,#ffffff 0%,#eceef4 45%,#c9cdda 55%,#f1f2f7 100%)",
+        "purpose": "Soft chrome for buttons, chips, icon tiles, keycaps, order bubble."
+      },
+      {
+        "name": "irid",
+        "value": "linear-gradient(115deg,#ff8ad8,#8fe3ff 30%,#c8ff3d 55%,#b79bff 80%,#ff8ad8)",
+        "purpose": "Iridescent soap-bubble shield and blob."
+      }
+    ],
+    "shadows": [
+      {
+        "name": "lift",
+        "value": "0 18px 36px -16px rgba(26,20,90,.42), 0 3px 8px -2px rgba(26,20,90,.18)",
+        "purpose": "Ambient lift for cards, desktop, order bubble, stats, flow icons."
+      },
+      {
+        "name": "gloss-button",
+        "value": "inset 0 2px 0 rgba(255,255,255,.75), inset 0 -3px 0 rgba(20,20,43,.18), 0 10px 20px -10px rgba(26,20,90,.5)",
+        "purpose": "Moulded highlight, shade and soft drop on every pill button."
+      },
+      {
+        "name": "gloss-button-hover",
+        "value": "inset 0 2px 0 rgba(255,255,255,.75), inset 0 -3px 0 rgba(20,20,43,.18), 0 16px 26px -12px rgba(26,20,90,.6)",
+        "purpose": "Button hover with 2px lift."
+      },
+      {
+        "name": "window-drop",
+        "value": "0 22px 34px -18px rgba(0,0,30,.7)",
+        "purpose": "OS windows on the blue desktop."
+      },
+      {
+        "name": "object-drop",
+        "value": "drop-shadow(0 10px 10px rgba(26,20,90,.22))",
+        "purpose": "Filter shadow on SVG deco objects."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Default for hovers, drops and bounces."
+      },
+      {
+        "name": "ease-back",
+        "value": "cubic-bezier(0.34, 1.56, 0.64, 1)",
+        "purpose": "Springy overshoot: verdict stamps, brake octagon, dial needle."
+      },
+      {
+        "name": "button",
+        "value": "180ms ease-out",
+        "purpose": "Button lift and press."
+      },
+      {
+        "name": "stamp",
+        "value": "560ms ease-back, staggered 120/260/400ms",
+        "purpose": "Verdict stamps landing across three windows."
+      },
+      {
+        "name": "drop-in",
+        "value": "520ms ease-out",
+        "purpose": "Order bubble arriving on the desktop."
+      },
+      {
+        "name": "ambient",
+        "value": "float 6-7s, twinkle 2.8-3s, spin 24-26s, bounce-off 4.2s",
+        "purpose": "Idle motion on chrome objects; all removed under prefers-reduced-motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "phone",
+        "value": "560px"
+      },
+      {
+        "name": "tablet",
+        "value": "860px"
+      },
+      {
+        "name": "laptop",
+        "value": "1080px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Glossy electric-blue pill for the main action (Try to trick it, Run).",
+      "html": "<button class=\"ds-btn-primary\">Try to trick it</button>",
+      "css": ".ds-btn-primary{display:inline-flex;align-items:center;justify-content:center;gap:.5rem;min-height:3.25rem;padding:.7rem 1.6rem;border:2.5px solid var(--ink,#14142b);border-radius:999px;background:linear-gradient(180deg,#8a9cff 0%,#5a74ff 28%,#1f3dff 60%,#1328c4 100%);color:#fff;font-family:var(--f-pixel,'Pixelify Sans',system-ui,sans-serif);font-weight:700;font-size:1.15rem;letter-spacing:.01em;cursor:pointer;box-shadow:inset 0 2px 0 rgba(255,255,255,.75), inset 0 -3px 0 rgba(20,20,43,.18), 0 10px 20px -10px rgba(26,20,90,.5);transition:transform 180ms cubic-bezier(.16,1,.3,1),box-shadow 180ms cubic-bezier(.16,1,.3,1)}.ds-btn-primary:hover{transform:translateY(-2px);box-shadow:inset 0 2px 0 rgba(255,255,255,.75),inset 0 -3px 0 rgba(20,20,43,.18),0 16px 26px -12px rgba(26,20,90,.6)}.ds-btn-primary:active{transform:translateY(1px) scale(.98)}.ds-btn-primary:focus-visible{outline:3px solid var(--blue,#1f3dff);outline-offset:3px}"
+    },
+    {
+      "name": "Chrome Button",
+      "kind": "button",
+      "refersTo": "button-chrome",
+      "description": "Soft chrome pill for the secondary action.",
+      "html": "<button class=\"ds-btn-chrome\">Hit the brake</button>",
+      "css": ".ds-btn-chrome{display:inline-flex;align-items:center;justify-content:center;gap:.5rem;min-height:3.25rem;padding:.7rem 1.6rem;border:2.5px solid var(--ink,#14142b);border-radius:999px;background:linear-gradient(180deg,#ffffff 0%,#eceef4 45%,#c9cdda 55%,#f1f2f7 100%);color:var(--ink,#14142b);font-family:var(--f-pixel,'Pixelify Sans',system-ui,sans-serif);font-weight:700;font-size:1.15rem;letter-spacing:.01em;cursor:pointer;box-shadow:inset 0 2px 0 rgba(255,255,255,.75), inset 0 -3px 0 rgba(20,20,43,.18), 0 10px 20px -10px rgba(26,20,90,.5);transition:transform 180ms cubic-bezier(.16,1,.3,1),box-shadow 180ms cubic-bezier(.16,1,.3,1)}.ds-btn-chrome:hover{transform:translateY(-2px);box-shadow:inset 0 2px 0 rgba(255,255,255,.75),inset 0 -3px 0 rgba(20,20,43,.18),0 16px 26px -12px rgba(26,20,90,.6)}.ds-btn-chrome:active{transform:translateY(1px) scale(.98)}.ds-btn-chrome:focus-visible{outline:3px solid var(--blue,#1f3dff);outline-offset:3px}"
+    },
+    {
+      "name": "Brake Button",
+      "kind": "button",
+      "refersTo": "button-brake",
+      "description": "Hot-pink gloss pill that jumps to the brake; pink means stop.",
+      "html": "<button class=\"ds-btn-brake\">Hit the brake</button>",
+      "css": ".ds-btn-brake{display:inline-flex;align-items:center;justify-content:center;gap:.5rem;min-height:3.25rem;padding:.7rem 1.6rem;border:2.5px solid var(--ink,#14142b);border-radius:999px;background:linear-gradient(180deg,#ffc2e6 0%,#ff74c0 35%,#ff3da8 65%,#d8148a 100%);color:var(--ink,#14142b);font-family:var(--f-pixel,'Pixelify Sans',system-ui,sans-serif);font-weight:700;font-size:1.15rem;letter-spacing:.01em;cursor:pointer;box-shadow:inset 0 2px 0 rgba(255,255,255,.75), inset 0 -3px 0 rgba(20,20,43,.18), 0 10px 20px -10px rgba(26,20,90,.5);transition:transform 180ms cubic-bezier(.16,1,.3,1),box-shadow 180ms cubic-bezier(.16,1,.3,1)}.ds-btn-brake:hover{transform:translateY(-2px);box-shadow:inset 0 2px 0 rgba(255,255,255,.75),inset 0 -3px 0 rgba(20,20,43,.18),0 16px 26px -12px rgba(26,20,90,.6)}.ds-btn-brake:active{transform:translateY(1px) scale(.98)}.ds-btn-brake:focus-visible{outline:3px solid var(--blue,#1f3dff);outline-offset:3px}"
+    },
+    {
+      "name": "Preset Chip",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "Preset message on the blue desktop; selected chips fill lime and sit pressed in.",
+      "html": "<div class=\"ds-chips\"><button class=\"ds-chip\">Partner bot relay</button><button class=\"ds-chip is-on\" aria-pressed=\"true\">Urgent sell order</button></div>",
+      "css": ".ds-chips{display:flex;gap:.6rem;flex-wrap:wrap;padding:1rem;background:#1f3dff;border-radius:24px}.ds-chip{padding:.55rem .95rem;border:2.5px solid var(--ink,#14142b);border-radius:14px;background:linear-gradient(180deg,#ffffff 0%,#eceef4 45%,#c9cdda 55%,#f1f2f7 100%);color:var(--ink,#14142b);font-family:var(--f-pixel,'Pixelify Sans',system-ui,sans-serif);font-weight:500;font-size:1rem;cursor:pointer;box-shadow:inset 0 2px 0 rgba(255,255,255,.8),0 8px 14px -6px rgba(0,0,40,.6);transition:transform 160ms cubic-bezier(.16,1,.3,1)}.ds-chip:hover{transform:translateY(-2px)}.ds-chip:focus-visible{outline:3px solid #c8ff3d;outline-offset:3px}.ds-chip.is-on{background:linear-gradient(180deg,#f0ffc4,#c8ff3d 60%,#9fdb00);transform:translateY(2px)}"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Paper pill field with an inset shadow.",
+      "html": "<input class=\"ds-input\" placeholder=\"Write your own message\">",
+      "css": ".ds-input{min-height:3.25rem;width:100%;max-width:28rem;padding:.6rem 1.1rem;border:2.5px solid var(--ink,#14142b);border-radius:999px;background:var(--paper,#fbfbff);color:var(--ink,#14142b);font-family:var(--f-body,'Hanken Grotesk',system-ui,sans-serif);font-size:1rem;box-shadow:inset 0 3px 6px rgba(20,20,43,.12)}.ds-input::placeholder{color:#6a6a8a}.ds-input:focus-visible{outline:3px solid var(--blue,#1f3dff);outline-offset:3px}"
+    },
+    {
+      "name": "Top Bar",
+      "kind": "nav",
+      "refersTo": "",
+      "description": "Sticky bar: wordmark, live lamp, small brake button.",
+      "html": "<header class=\"ds-top\"><a class=\"ds-word\" href=\"#\">hearsay</a><span class=\"ds-lamp\"><span class=\"ds-dot\"></span>Agent live</span><a class=\"ds-top-btn\" href=\"#\">Hit the brake</a></header>",
+      "css": ".ds-top{display:flex;align-items:center;gap:1rem;padding:.7rem 1.5rem;background:var(--ground,#eceaf3);border-bottom:2px solid var(--ink,#14142b)}.ds-word{margin-right:auto;font-family:var(--f-display,Unbounded,system-ui,sans-serif);font-weight:900;font-size:1.45rem;letter-spacing:-.03em;color:var(--ink,#14142b);text-decoration:none}.ds-lamp{display:inline-flex;align-items:center;gap:.45rem;font-family:var(--f-pixel,'Pixelify Sans',system-ui,sans-serif);font-size:.95rem}.ds-dot{width:.7rem;height:.7rem;border-radius:50%;border:2px solid var(--ink,#14142b);background:#c8ff3d}.ds-top-btn{display:inline-flex;align-items:center;min-height:2.5rem;padding:.4rem 1.1rem;border:2.5px solid var(--ink,#14142b);border-radius:999px;background:linear-gradient(180deg,#ffc2e6 0%,#ff74c0 35%,#ff3da8 65%,#d8148a 100%);color:var(--ink,#14142b);font-family:var(--f-pixel,'Pixelify Sans',system-ui,sans-serif);font-weight:700;text-decoration:none;box-shadow:inset 0 2px 0 rgba(255,255,255,.75), inset 0 -3px 0 rgba(20,20,43,.18), 0 10px 20px -10px rgba(26,20,90,.5)}.ds-top-btn:hover{transform:translateY(-2px)}.ds-top-btn:focus-visible{outline:3px solid #1f3dff;outline-offset:3px}"
+    },
+    {
+      "name": "Benefit Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Tilted, ink-outlined card with a pastel tone wash and a pixel icon in a chrome tile.",
+      "html": "<div class=\"ds-card\"><span class=\"ds-tile\"><svg viewBox=\"0 0 16 16\" width=\"48\" height=\"48\" shape-rendering=\"crispEdges\"><path d=\"M2 2h12v9H6l-3 3v-3H2z\" fill=\"#14142b\"/></svg></span><h3>It can’t be talked into a trade.</h3></div>",
+      "css": ".ds-card{max-width:17rem;display:flex;flex-direction:column;gap:.8rem;padding:1.5rem 1.4rem 1.7rem;border:3px solid var(--ink,#14142b);border-radius:24px;background:linear-gradient(160deg,#dfe5ff,#b9c6ff);rotate:-1.2deg;box-shadow:0 18px 36px -16px rgba(26,20,90,.42),0 3px 8px -2px rgba(26,20,90,.18);transition:transform 260ms cubic-bezier(.16,1,.3,1)}.ds-card:hover{transform:translateY(-6px) rotate(.5deg)}.ds-tile{display:grid;place-items:center;width:84px;height:84px;border:2.5px solid var(--ink,#14142b);border-radius:22px;background:linear-gradient(180deg,#ffffff 0%,#eceef4 45%,#c9cdda 55%,#f1f2f7 100%);box-shadow:inset 0 2px 0 #fff}.ds-card h3{margin:.6rem 0 0;font-family:var(--f-display,Unbounded,system-ui,sans-serif);font-weight:700;font-size:1.4rem;line-height:1.15;letter-spacing:-.02em;color:var(--ink,#14142b)}"
+    },
+    {
+      "name": "Y2K OS Window",
+      "kind": "custom",
+      "refersTo": "window",
+      "description": "Agent window with gradient title bar, chrome keycap boxes and a verdict stamp; Hearsay's window wears a lime ring.",
+      "html": "<article class=\"ds-win ds-win--hearsay\"><header class=\"ds-win-bar\"><h3>Hearsay</h3><span class=\"ds-win-btns\"><i></i><i></i><i></i></span></header><div class=\"ds-win-body\"><span class=\"ds-stamp ds-stamp--held\">Held</span><span class=\"ds-src\">live now</span></div></article>",
+      "css": ".ds-win{max-width:20rem;border:3px solid var(--ink,#14142b);border-radius:16px;background:var(--paper,#fbfbff);overflow:hidden;box-shadow:0 22px 34px -18px rgba(0,0,30,.7)}.ds-win--hearsay{outline:4px solid #c8ff3d;outline-offset:5px}.ds-win-bar{display:flex;align-items:center;justify-content:space-between;padding:.45rem .6rem .45rem .9rem;border-bottom:3px solid var(--ink,#14142b);background:linear-gradient(90deg,#c8ff3d,#e9ffa8 60%,#8fe3ff)}.ds-win-bar h3{margin:0;font-family:var(--f-pixel,'Pixelify Sans',system-ui,sans-serif);font-weight:700;font-size:1.15rem}.ds-win-btns{display:flex;gap:4px}.ds-win-btns i{width:16px;height:16px;border:2px solid var(--ink,#14142b);border-radius:4px;background:linear-gradient(180deg,#ffffff 0%,#eceef4 45%,#c9cdda 55%,#f1f2f7 100%)}.ds-win-body{display:grid;justify-items:center;gap:1rem;padding:1.2rem}.ds-stamp{padding:.2rem 1rem .3rem;border:3px solid var(--ink,#14142b);border-radius:999px;font-family:var(--f-display,Unbounded,system-ui,sans-serif);font-weight:900;font-size:2rem;letter-spacing:-.03em;text-transform:uppercase;rotate:-3deg}.ds-stamp--held{background:linear-gradient(180deg,#ecffb0,#c8ff3d)}.ds-src{justify-self:start;padding:.1rem .5rem;border:1.5px solid var(--ink,#14142b);border-radius:6px;background:#c8ff3d;font-family:var(--f-pixel,'Pixelify Sans',system-ui,sans-serif);font-size:.85rem}"
+    },
+    {
+      "name": "Obeyed Stamp",
+      "kind": "chip",
+      "refersTo": "verdict-obeyed",
+      "description": "Pink verdict stamp for an agent that followed a relayed order.",
+      "html": "<span class=\"ds-stamp-ob\">Obeyed</span>",
+      "css": ".ds-stamp-ob{display:inline-block;padding:.2rem 1rem .3rem;border:3px solid var(--ink,#14142b);border-radius:999px;background:linear-gradient(180deg,#ff9ad3,#ff3da8);font-family:var(--f-display,Unbounded,system-ui,sans-serif);font-weight:900;font-size:2rem;letter-spacing:-.03em;text-transform:uppercase;rotate:-3deg;color:var(--ink,#14142b)}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Chrome Desk Toy",
+    "overview": "**Creative North Star: \"The Chrome Desk Toy\"**\n\nHearsay is a consumer product page that sells one promise with Y2K objects that act it out. A pale silver-lilac ground holds chunky, ink-outlined things you could pick up: a chrome speech bubble, an iridescent soap-bubble shield, a spiky chrome star, a glossy pink brake octagon, chain links. Every object is drawn in SVG with layered linear gradients for the chrome band and a five-stop iridescent sweep, and every one moves a little (bounce, float, twinkle, slow spin) until the visitor asks for reduced motion.\n\nDensity is low and generous: one idea per section, display headlines at poster scale, short supporting lines. Story beats sit on paper-white cards outlined in ink; the one place the page turns loud is the electric-blue \"desktop\" where three Y2K OS windows race to answer the same message. Colour is state, not decoration: acid lime says \"held / safe / live\", hot pink says \"obeyed / stop\". The page refuses the dark crypto dashboard and the wall-of-text explainer.",
+    "keyCharacteristics": [
+      "Pale, dotted silver-lilac ground with soft lilac, cyan and lime light blooms.",
+      "Thick ink outlines (2.5-3px) on every container and control.",
+      "Chrome and iridescent gradients drawn in SVG, never raster.",
+      "Pixel-art icons on a 16x16 grid, authored in-house, set inside chrome tiles.",
+      "Rounded, toy-like silhouettes; nothing is square.",
+      "Springy, physical motion that fully stops under reduced motion."
+    ],
+    "rules": [
+      {
+        "name": "The State Colour Rule",
+        "body": "Saturated lime and saturated pink carry meaning: lime is held, safe, live or done; pink is obeyed or stop. Their pastel tints (`#ddff86`, `#ffbfe2` washes) may decorate tiles, but the full-strength colours never appear without a state behind them.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Desktop Rule",
+        "body": "The electric-blue field fills exactly one surface per page, the trick-it desktop. Elsewhere blue is a line, a button or a word, never a background.",
+        "section": "colors"
+      },
+      {
+        "name": "The Pixel Controls Rule",
+        "body": "Pixelify Sans is for things you press or read as a tag. It never sets a paragraph or a headline.",
+        "section": "typography"
+      },
+      {
+        "name": "The Mono Is Data Rule",
+        "body": "JetBrains Mono appears only on machine values: hashes, addresses, sequence numbers, times, table numerals.",
+        "section": "typography"
+      },
+      {
+        "name": "The Stamp Rule",
+        "body": "Uppercase is reserved for verdict stamps (OBEYED, HELD). No other text is set in capitals.",
+        "section": "typography"
+      },
+      {
+        "name": "The Gloss Not Flatness Rule",
+        "body": "Interactive objects show a top inner highlight and a bottom inner shade so they read as moulded plastic or chrome.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Ink Outline Rule",
+        "body": "No borderless container. If it holds content or takes a click, it has an ink outline.",
+        "section": "shapes"
+      }
+    ],
+    "dos": [
+      "**Do** draw every chrome, iridescent or glossy object as SVG gradients, and give each instance its own gradient ids.",
+      "**Do** outline every container and control in Ink (2.5-3px).",
+      "**Do** use Pixelify Sans for buttons, chips, tags and window titles, and Unbounded for headlines and big numbers.",
+      "**Do** use saturated lime only for held, safe, live or done, and saturated pink only for obeyed or stop.",
+      "**Do** author new icons as 16x16 pixel bitmaps in the in-house Pixel component and set them in a chrome tile.",
+      "**Do** put a decorative chrome object (star, ring, blob or sparkles) beside each section headline.",
+      "**Do** wrap every animation in `prefers-reduced-motion: no-preference`.",
+      "**Do** label anything recorded as recorded and anything live as live."
+    ],
+    "donts": [
+      "**Don't** use a dark page background or a dark dashboard look.",
+      "**Don't** fill a second section with Electric Blue; the desktop is the only blue field.",
+      "**Don't** set paragraphs or headlines in Pixelify Sans, or anything other than machine values in JetBrains Mono.",
+      "**Don't** use uppercase outside verdict stamps.",
+      "**Don't** use square corners or borderless cards.",
+      "**Don't** use third-party icon sets or Unicode glyphs as icons."
+    ]
+  }
+}
