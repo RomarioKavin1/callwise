@@ -1,0 +1,9 @@
+[
+ {"type":"function","name":"resolve","stateMutability":"view","inputs":[{"name":"name","type":"bytes"},{"name":"data","type":"bytes"}],"outputs":[{"name":"","type":"bytes"},{"name":"","type":"address"}]},
+ {"type":"function","name":"findResolver","stateMutability":"view","inputs":[{"name":"name","type":"bytes"}],"outputs":[{"name":"","type":"address"},{"name":"","type":"bytes32"},{"name":"","type":"uint256"}]},
+ {"type":"error","name":"ResolverNotFound","inputs":[{"name":"name","type":"bytes"}]},
+ {"type":"error","name":"ResolverNotContract","inputs":[{"name":"name","type":"bytes"},{"name":"resolver","type":"address"}]},
+ {"type":"error","name":"UnsupportedResolverProfile","inputs":[{"name":"selector","type":"bytes4"}]},
+ {"type":"error","name":"ResolverError","inputs":[{"name":"errorData","type":"bytes"}]},
+ {"type":"error","name":"HttpError","inputs":[{"name":"status","type":"uint16"},{"name":"message","type":"string"}]}
+]
