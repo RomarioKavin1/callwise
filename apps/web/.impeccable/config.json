@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "app/globals.css"
+        ],
+        "createdAt": "2026-12-03T19:03:42.093Z",
+        "reason": "Claude triage: L348 is a 1px rgba(0,0,0,.22) cell divider between the strip-id cell and the flight-progress strip body (radius 2px), not an accent bar on a rounded card"
+      }
+    ]
+  }
+}
