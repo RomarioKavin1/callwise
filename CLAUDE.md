@@ -30,3 +30,7 @@ A Hedera DeFi agent that treats every input as testimony, never an order. A tool
 - Pre-event research findings are in the vault note "Pre-hack Validation - 2026-12-03". Use them as **facts** (ids, gotchas). Code from `_research/` is **not** copied here.
 
 Notes live in `Hackathons/2026-12 December/Agentic Markets 2026/Agentic Markets 2026.md` (Obsidian vault).
+
+## Deployment (OCI_ARM_1)
+- The worker runs in Docker under `~/hearsay` on host `OCI_ARM_1`. See `deploy/README.md`. Deploy with `deploy/deploy.sh`.
+- **The host's `~/hearsay/data/.state.json` is the live HCS hash chain.** Don't run `cycle`, `e2e3` or `gate1` locally against topic `0.0.11716329` while the host worker runs, or the chain forks. For local experiments, stop the container first and copy its state back, or use a separate topic (`HCS_TOPIC_ID=` empty plus a temp `HEARSAY_DATA_DIR`).
