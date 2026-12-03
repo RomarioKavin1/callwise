@@ -187,7 +187,7 @@ export function LiveAgent() {
         <div id="brake" className="brake-card">
           <BrakeButton phase={showPhase} pausedLeft={pausedLeft} onPull={() => void pull()} disabled={busy || !guestOk || !API || !!blocker} />
           <div className="brake-side">
-            <h3>Anyone can pause it. Nobody can steer it.</h3>
+            <h3>One press pauses it for 2 minutes.</h3>
             <ol className="brake-steps" aria-label="Brake progress">
               {steps.map((s, i) => (
                 <li key={s.k} className={i === stepAt ? "is-now" : i < stepAt ? "is-done" : ""}>
@@ -196,7 +196,7 @@ export function LiveAgent() {
               ))}
             </ol>
             <p id="brake-state" className="brake-state" role="status">
-              {phase.k === "idle" && !blocker && "Takes a 2-minute ENS name on Sepolia. No wallet needed."}
+              {phase.k === "idle" && !blocker && "Your brake is a short-lived ENS name on Sepolia. No wallet needed."}
               {phase.k === "idle" && blocker}
               {phase.k === "sending" && "Registering your brake name on Sepolia…"}
               {phase.k === "sent" && "Sent. The agent checks your name on ENS and pauses."}

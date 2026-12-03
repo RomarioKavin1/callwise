@@ -5,8 +5,8 @@ import { PixelPath } from "./Pixel";
 
 const star = (() => {
   const n = 12;
-  const R = 86;
-  const r = 13;
+  const R = 82;
+  const r = 24;
   const pt = (a: number, rad: number) => `${(Math.cos(a) * rad).toFixed(1)} ${(Math.sin(a) * rad).toFixed(1)}`;
   let lit = "";
   let shade = "";
@@ -43,9 +43,10 @@ export function HeroArt() {
           </linearGradient>
           <linearGradient id="chromeTilt" href="#chrome" gradientTransform="rotate(28 .5 .5)" />
           <linearGradient id="chromeDark" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#f2f3f8" />
-            <stop offset=".5" stopColor="#8b90a6" />
-            <stop offset="1" stopColor="#3a3e50" />
+            <stop offset="0" stopColor="#ffffff" />
+            <stop offset=".45" stopColor="#b9bdcc" />
+            <stop offset=".55" stopColor="#7d8298" />
+            <stop offset="1" stopColor="#d9dce6" />
           </linearGradient>
           <linearGradient id="irid" x1="0" y1="0" x2="1" y2="1">
             <stop offset="0" stopColor="#ff8ad8" />
@@ -89,11 +90,11 @@ export function HeroArt() {
           <circle cx="282" cy="292" r="9" fill="#ffffff" opacity=".9" />
           <g transform="translate(346 318)">
             <g className="art-held">
-            <rect x="-10" y="-38" width="162" height="76" rx="38" fill="#c8ff3d" stroke="#14142b" strokeWidth="3" />
+            <rect x="-12" y="-38" width="186" height="76" rx="38" fill="#c8ff3d" stroke="#14142b" strokeWidth="3" />
             <g transform="translate(14 -16) scale(2)">
               <PixelPath name="hand" fill="inherit" />
             </g>
-            <text x="56" y="10" className="art-held-text">
+            <text x="58" y="10" className="art-held-text" textLength="96" lengthAdjust="spacingAndGlyphs">
               HELD
             </text>
             </g>
@@ -125,7 +126,6 @@ export function HeroArt() {
           <g className="art-spin">
             <path d={star.lit} fill="url(#chrome)" />
             <path d={star.shade} fill="url(#chromeDark)" />
-            <path d={star.lit + star.shade} fill="none" stroke="#14142b" strokeWidth="1.2" strokeLinejoin="round" />
           </g>
         </g>
 

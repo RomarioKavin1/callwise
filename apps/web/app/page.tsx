@@ -27,7 +27,7 @@ export default function Home() {
               <h1 id="hero-title">
                 Your AI agent hears everything. <em>It obeys only you.</em>
               </h1>
-              <p className="hero-sub">Hearsay manages your crypto on Hedera. Other bots can talk to it. Only you can steer it.</p>
+              <p className="hero-sub">An AI agent that manages your crypto on Hedera.</p>
               <div className="hero-ctas">
                 <a href="#trick" className="btn btn--blue">
                   Try to trick it

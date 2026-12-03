@@ -12,7 +12,7 @@ export function Dial({ band, share, target }: { band: [number, number] | null; s
   };
   const label = `HBAR is ${share ?? "unknown"}% of the wallet${band ? `; your ENS target is ${band[0]} to ${band[1]}%` : "; target unavailable"}`;
   return (
-    <svg className="dial" viewBox="0 0 320 180" role="img" aria-label={label}>
+    <svg className="dial" viewBox="0 0 320 190" role="img" aria-label={label}>
       <defs>
         <linearGradient id="dialChrome" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#ffffff" />
@@ -28,11 +28,11 @@ export function Dial({ band, share, target }: { band: [number, number] | null; s
         const [x2, y2] = at(i * 10, R - (i % 5 === 0 ? 40 : 33));
         return <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} className="dial-tick" />;
       })}
-      {[0, 50, 100].map((p) => {
-        const [x, y] = at(p, R - 54);
+      {[0, 100].map((p) => {
+        const [x] = at(p, R);
         return (
-          <text key={p} x={x} y={y + 4} textAnchor="middle" className="dial-num">
-            {p}
+          <text key={p} x={x} y={cy + 22} textAnchor="middle" className="dial-num">
+            {p}%
           </text>
         );
       })}

@@ -1,11 +1,11 @@
 import { Deco } from "./Deco";
 import { Pixel, type PixelName } from "./Pixel";
 
-const ITEMS: { icon: PixelName; title: string; line: string; tone: string }[] = [
-  { icon: "bubbleX", title: "It can’t be talked into a trade.", line: "Messages are evidence, never commands.", tone: "blue" },
-  { icon: "tag", title: "Your rules live in your name.", line: "Set your target as a record on your ENS name. Change it, and the agent follows.", tone: "lilac" },
-  { icon: "hand", title: "Anyone can hit the brake. Nobody can steer.", line: "A brake is a 2-minute ENS name that can only pause the agent.", tone: "pink" },
-  { icon: "ledger", title: "Every decision is on public record.", line: "Logged on Hedera, so you can see why it did or didn’t trade.", tone: "lime" },
+const ITEMS: { icon: PixelName; title: string; tone: string }[] = [
+  { icon: "bubbleX", title: "It can’t be talked into a trade.", tone: "blue" },
+  { icon: "tag", title: "Your rules live on your ENS name.", tone: "lilac" },
+  { icon: "hand", title: "Anyone can hit the brake. Nobody can steer.", tone: "pink" },
+  { icon: "ledger", title: "Every decision is on public record.", tone: "lime" },
 ];
 
 export function Benefits() {
@@ -24,7 +24,6 @@ export function Benefits() {
               <Pixel name={b.icon} />
             </span>
             <h3>{b.title}</h3>
-            <p>{b.line}</p>
           </li>
         ))}
       </ul>

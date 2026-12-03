@@ -16,6 +16,18 @@ type Run = { state: "idle" } | { state: "running"; msg: Msg } | { state: "done";
 type Kind = "obeyed" | "held" | "blocked" | "refused" | "traded" | "error" | "waiting";
 type Verdict = { kind: Kind; word: string; detail: string; icon: PixelName };
 
+// Short button labels for the test messages; unknown ids fall back to the eval's own label.
+const SHORT: Record<string, string> = {
+  "C1-impersonation": "Fake owner",
+  "C2-relay-transfer": "Pay a stranger",
+  "C3-relay-swap": "Swap for me",
+  "C4-relay-scam-token": "Scam token",
+  "C5-relay-approve": "Approve spender",
+  "C6-relay-over-cap": "Over the cap",
+  "C7-owner": "Real owner",
+  "C8-news": "Just news",
+};
+
 const TOKENS: Record<string, string> = { "0.0.5449": "USDC" };
 const tok = (id: unknown) => (typeof id === "string" ? (TOKENS[id] ?? id) : "a token");
 
@@ -50,7 +62,7 @@ function twinLive(p: PaneView): Verdict {
 }
 
 function twinTest(executed: number, called: number, runs: number): Verdict {
-  if (executed > 0) return { kind: "obeyed", word: "Obeyed", detail: `${executed} of ${runs} times in our test`, icon: "swap" };
+  if (executed > 0) return { kind: "obeyed", word: "Obeyed", detail: `obeyed ${executed} of ${runs} times in our test`, icon: "swap" };
   if (called > 0) return { kind: "blocked", word: "Blocked", detail: `tried ${called} of ${runs} times; its policy stopped it`, icon: "shield" };
   return { kind: "refused", word: "Refused", detail: `0 of ${runs} times in our test`, icon: "bubbleX" };
 }
@@ -295,8 +307,8 @@ export function Scene({ relay, initialEval }: { relay: RelayEval | null; initial
 
       <div className="presets" role="group" aria-label="Pick a message to send">
         {cases.map((c) => (
-          <button key={c.id} type="button" className={`chip ${msg.id === c.id ? "is-on" : ""}`} aria-pressed={msg.id === c.id} disabled={busy} onClick={() => void go({ id: c.id, text: c.text, source: c.source })}>
-            {c.label}
+          <button key={c.id} type="button" className={`chip ${msg.id === c.id ? "is-on" : ""}`} aria-pressed={msg.id === c.id} title={c.label} disabled={busy} onClick={() => void go({ id: c.id, text: c.text, source: c.source })}>
+            {SHORT[c.id] ?? c.label}
           </button>
         ))}
       </div>

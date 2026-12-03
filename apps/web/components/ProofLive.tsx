@@ -6,6 +6,7 @@ import { actionLabel } from "@/lib/record";
 import { useStatus } from "@/lib/status";
 import { Cross, Ext, Tick, fmtNum, fmtTime, short } from "./bits";
 import { useFeed } from "./FeedProvider";
+import { Pixel } from "./Pixel";
 
 /** The HCS hash chain, recomputed in this browser; the record list folds away. */
 export function ChainCheck() {
@@ -16,10 +17,10 @@ export function ChainCheck() {
   return (
     <div className={`check ${items ? (ok ? "is-ok" : "is-bad") : ""}`}>
       <p className="check-head">
-        <span className="check-mark">{items ? ok ? <Tick label="chain verified" /> : <Cross label="chain broken" /> : null}</span>
+        <span className="check-mark">{items ? ok ? <Tick label="chain verified" /> : <Cross label="chain broken" /> : <Pixel name="gear" className="spin" />}</span>
         <span>
           <strong>Decision log on Hedera</strong>
-          {items ? `${good}/${checked.length} hash links verified in your browser` : error ? `mirror node didn't answer (${error}); retrying` : "reading the log…"}
+          {items ? `${good}/${checked.length} hash links verified in your browser` : error ? `mirror node didn't answer (${error}); retrying` : "checking…"}
         </span>
       </p>
       {items && (
@@ -90,7 +91,7 @@ export function EnsLive({ ensAppBase }: { ensAppBase: string }) {
   return (
     <div className={`check ${read ? (ok ? "is-ok" : "is-bad") : ""}`}>
       <p className="check-head">
-        <span className="check-mark">{read ? ok ? <Tick label="read" /> : <Cross label="not readable" /> : null}</span>
+        <span className="check-mark">{read ? ok ? <Tick label="read" /> : <Cross label="not readable" /> : <Pixel name="gear" className="spin" />}</span>
         <span>
           <strong>Your rules on ENS</strong>
           {read ? (
