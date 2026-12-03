@@ -11,6 +11,15 @@
         ],
         "createdAt": "2026-12-03T19:03:42.093Z",
         "reason": "Claude triage: L348 is a 1px rgba(0,0,0,.22) cell divider between the strip-id cell and the flight-progress strip body (radius 2px), not an accent bar on a rounded card"
+      },
+      {
+        "rule": "border-accent-on-rounded",
+        "value": "*",
+        "files": [
+          "app/globals.css"
+        ],
+        "createdAt": "2026-12-03T20:14:54.693Z",
+        "reason": "Claude triage: L619 is .order::after, a 45deg-rotated square forming the speech-bubble tail; its 3px ink borders continue the bubble outline, not an accent border on a rounded card"
       }
     ]
   }
