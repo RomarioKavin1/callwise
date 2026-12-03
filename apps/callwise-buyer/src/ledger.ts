@@ -1,18 +1,29 @@
-// Decision log: always a local JSONL file; also the market's `callwise-ledger` HCS topic when it exists and
-// this account is allowed to submit to it (the market creates it with its own submit key).
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+// Decision log: always a local JSONL file, plus the buyer's own `callwise-decisions` HCS topic. The buyer creates
+// that topic once with its own submit key (the market's `callwise-ledger` topic is submit-keyed to the market),
+// and keeps the id in `<stateDir>/topic.json`. CALLWISE_DECISIONS_TOPIC overrides it.
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Client, PrivateKey, TopicMessageSubmitTransaction } from "@hiero-ledger/sdk";
-import { CFG, TESTNET, type Account } from "./config.ts";
+import { Client, PrivateKey, TopicCreateTransaction, TopicMessageSubmitTransaction } from "@hiero-ledger/sdk";
+import { CFG, type Account } from "./config.ts";
 
-export function ledgerTopic(path = CFG.marketState): string | null {
+const topicFile = () => join(CFG.stateDir, "topic.json");
+
+export function decisionsTopic(): string | null {
+  if (process.env.CALLWISE_DECISIONS_TOPIC) return process.env.CALLWISE_DECISIONS_TOPIC;
   try {
-    if (!existsSync(path)) return null;
-    const s = JSON.parse(readFileSync(path, "utf8")) as { topics?: { ledger?: string } };
-    return s.topics?.ledger ?? null;
+    return existsSync(topicFile()) ? ((JSON.parse(readFileSync(topicFile(), "utf8")) as { decisions?: string }).decisions ?? null) : null;
   } catch {
     return null;
   }
+}
+
+async function ensureTopic(client: Client, key: PrivateKey): Promise<string> {
+  const existing = decisionsTopic();
+  if (existing) return existing;
+  const tx = await new TopicCreateTransaction().setTopicMemo("callwise-decisions (house buyer)").setSubmitKey(key.publicKey).execute(client);
+  const id = (await tx.getReceipt(client)).topicId!.toString();
+  writeFileSync(topicFile(), JSON.stringify({ decisions: id }, null, 2) + "\n");
+  return id;
 }
 
 /** HCS messages are ≤ 1024 B: trim the per-seller list first, then fail loudly. */
@@ -24,15 +35,6 @@ export function compact(rec: Record<string, unknown>): string {
   throw new Error(`decision record too large (${Buffer.byteLength(s)} B)`);
 }
 
-async function canSubmit(topic: string, acct: Account): Promise<string | null> {
-  const r = await fetch(`${TESTNET.mirror}/topics/${topic}`);
-  if (!r.ok) return `topic ${topic} not found on the mirror`;
-  const t = (await r.json()) as { submit_key?: { key?: string } | null };
-  if (!t.submit_key?.key) return null;
-  const mine = PrivateKey.fromStringECDSA(acct.key).publicKey.toStringRaw().toLowerCase();
-  return t.submit_key.key.toLowerCase().endsWith(mine) ? null : `topic ${topic} is submit-keyed to the market`;
-}
-
 export type LogResult = { file: string; topic: string | null; seq?: string; topicError?: string };
 
 export async function logDecision(rec: Record<string, unknown>, acct: Account | null, opts: { dryRun: boolean }): Promise<LogResult> {
@@ -40,12 +42,11 @@ export async function logDecision(rec: Record<string, unknown>, acct: Account | 
   const line = compact(rec);
   const file = join(CFG.stateDir, "decisions.jsonl");
   appendFileSync(file, line + "\n");
-  const topic = ledgerTopic();
-  if (!topic || opts.dryRun || !acct) return { file, topic: null, ...(topic ? { topicError: opts.dryRun ? "dry run" : undefined } : { topicError: "no callwise-ledger topic yet" }) };
-  const why = await canSubmit(topic, acct).catch((e) => `mirror: ${(e as Error).message}`);
-  if (why) return { file, topic: null, topicError: why };
-  const client = Client.forTestnet().setOperator(acct.id, PrivateKey.fromStringECDSA(acct.key));
+  if (opts.dryRun || !acct) return { file, topic: null, topicError: opts.dryRun ? "dry run" : "no account" };
+  const key = PrivateKey.fromStringECDSA(acct.key);
+  const client = Client.forTestnet().setOperator(acct.id, key);
   try {
+    const topic = await ensureTopic(client, key);
     const tx = await new TopicMessageSubmitTransaction().setTopicId(topic).setMessage(line).execute(client);
     const rc = await tx.getReceipt(client);
     return { file, topic, seq: rc.topicSequenceNumber?.toString() };
