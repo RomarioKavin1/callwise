@@ -12,6 +12,7 @@
   "dependencies": {
     "@hashgraph/hedera-agent-kit": "4.2.0",
     "@hearsay/guard": "workspace:*",
+    "@hearsay/reader": "workspace:*",
     "@hiero-ledger/sdk": "^2.91.0",
     "dotenv": "^18.0.10",
     "ethers": "^6.17.0",

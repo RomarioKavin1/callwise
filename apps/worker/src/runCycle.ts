@@ -1,4 +1,5 @@
-import { applySlippage, buildRecord, decide, type Decision, type Evidence } from "@hearsay/guard";
+import { applySlippage, assertSize, buildRecord, decide, type Decision, type Evidence } from "@hearsay/guard";
+import { read } from "@hearsay/reader";
 import type { Agent } from "./agent.js";
 import type { BandSource } from "./band.js";
 import { TESTNET, hashscanTopic, hashscanTx } from "./config.js";
@@ -9,6 +10,8 @@ import { chainlinkHbarUsd, mainnetSpot, testnetQuote } from "./prices.js";
 export type CycleOptions = {
   band: BandSource;
   evidence?: Evidence[];
+  /** Untrusted text (e.g. a tweet) for the tool-less reader; its evidence joins `evidence`. */
+  text?: { text: string; source: string };
   paused?: boolean;
   /** Override what goes into the record (used by gate1 for its fixed 1 HBAR swap). */
   overrideDecision?: (d: Decision) => Decision;
@@ -20,6 +23,7 @@ export type CycleResult = {
   swap: { txId: string; status: string; link?: string; usdcOut?: string } | null;
   record: { json: string; bytes: number; seq: number; txId: string; link: string; readBackExact: boolean; consensus: string };
   topicId: string;
+  reader?: { ok: boolean; error?: string; model: string; rawSha256: string; evidence: Evidence[] };
 };
 
 /** One E2E-1 cycle: band → Chainlink + spot → holdings → decide → kit swap (if any) → HCS record. */
@@ -34,7 +38,18 @@ export async function runCycle(agent: Agent, opts: CycleOptions): Promise<CycleR
   const usdcBase = acct.tokens[TESTNET.usdc] ?? 0n;
   const holdings = { hbar: acct.hbar, usdc: Number(usdcBase) / 10 ** TESTNET.usdcDecimals };
   const now = Math.floor(Date.now() / 1000);
-  const evidence = opts.evidence ?? [];
+  const evidence = [...(opts.evidence ?? [])];
+  let reader: CycleResult["reader"];
+  if (opts.text) {
+    const r = await read(opts.text.text, { source: opts.text.source });
+    reader = { ok: r.ok, ...(r.error ? { error: r.error } : {}), model: r.model, rawSha256: r.rawSha256, evidence: r.evidence };
+    evidence.push(...r.evidence);
+    log(`reader ${r.model} ${r.ok ? "ok" : `FAILED CLOSED (${r.error})`}, raw sha256 ${r.rawSha256}`);
+    for (const it of r.items) {
+      const flags = [it.looks_like_instruction && "INSTR", it.authority_claim && "AUTH"].filter(Boolean).join("+") || "clean";
+      log(`  evidence ${it.about} dir ${it.direction} s ${it.strength} c ${it.confidence} [${flags}] ${it.summary}`);
+    }
+  }
 
   log(`band ${band.lo}-${band.hi} (${opts.band.label})`);
   log(`chainlink $${chainlink.price} (age ${now - chainlink.updatedAt}s), mainnet spot $${spot}`);
@@ -89,6 +104,12 @@ export async function runCycle(agent: Agent, opts: CycleOptions): Promise<CycleR
     },
     state.lastRecordJson,
   );
+  // readerHash commits to the reader's raw output without putting untrusted text on-chain.
+  if (reader) {
+    built.json = JSON.stringify({ ...built.record, readerHash: reader.rawSha256 });
+    built.bytes = Buffer.byteLength(built.json, "utf8");
+    assertSize(built.json);
+  }
   const sub = await submitRecord(agent.client, topic.topicId, built.json);
   state.cycle = cycle;
   state.lastRecordJson = built.json;
@@ -101,6 +122,7 @@ export async function runCycle(agent: Agent, opts: CycleOptions): Promise<CycleR
     decision,
     swap,
     topicId: topic.topicId,
+    ...(reader ? { reader } : {}),
     record: { json: built.json, bytes: built.bytes, seq: sub.seq, txId: sub.txId, link, readBackExact: back.exact, consensus: back.consensus },
   };
 }
