@@ -43,3 +43,16 @@ export async function resolveEvm(accountId: string, mirrorBase: string, fetchFn:
   if (/^0x[0-9a-f]{40}$/.test(evm)) return evm;
   return longZero(accountId);
 }
+
+/**
+ * True when the account's first transaction (its creation, or the transfer that auto-created it) was paid for by a
+ * house account. Catches test buyers we created ourselves, so they are never counted as outside payers.
+ */
+export async function createdByHouse(accountId: string, house: Set<string>, mirrorBase: string, fetchFn: FetchLike = fetch as unknown as FetchLike): Promise<boolean> {
+  if (!ACCOUNT.test(accountId)) return false;
+  const res = await fetchFn(`${mirrorBase}/transactions?account.id=${accountId}&order=asc&limit=1`);
+  if (!res.ok) return false;
+  const body = (await res.json()) as { transactions?: { transaction_id?: string }[] };
+  const payer = body.transactions?.[0]?.transaction_id?.split("-")[0];
+  return !!payer && payer !== accountId && house.has(payer.toLowerCase());
+}

@@ -1,6 +1,7 @@
 // After x402 settles 1 HBAR to the market: book the revenue, resolve the payer's EVM address, escrow the cover on
 // the buyer's behalf, and refund the payment if the cover fails. Every step is booked in the ledger.
-import { ECON } from "./config.ts";
+import { ECON, TESTNET } from "./config.ts";
+import { createdByHouse } from "./payer.ts";
 import type { Books } from "./market.ts";
 import type { Payment } from "./payer.ts";
 import type { CallRec, Store } from "./store.ts";
@@ -29,6 +30,9 @@ export async function completeBuy(deps: BuyDeps, callId: string, pay: Payment, p
   store.update((s) => {
     s.payments[pay.transaction] = { callId, payer: pay.payer, status: "pending", at: Math.floor(Date.now() / 1000) };
   });
+  if (!books.house.has(pay.payer.toLowerCase()) && (await createdByHouse(pay.payer, books.house, TESTNET.mirror).catch(() => false))) {
+    books.house.add(pay.payer.toLowerCase());
+  }
   books.book({ kind: "revenue", what: `x402 buy call #${callId}`, amountTinybar: price, counterparty: pay.payer, tx: pay.transaction, callId });
 
   const call = store.state.calls[callId];

@@ -118,6 +118,6 @@ export class Books {
   }
 
   pnl() {
-    return pnl(this.lines());
+    return pnl(this.lines(), this.house);
   }
 }

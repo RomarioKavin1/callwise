@@ -80,12 +80,14 @@ export type PnL = {
 const hbar = (t: bigint) => Number(t) / 1e8;
 
 /** Sum the ledger into a P&L. Payers are the distinct counterparties of x402 revenue lines. */
-export function pnl(lines: LedgerLine[]): PnL {
+export function pnl(lines: LedgerLine[], knownHouse?: Set<string>): PnL {
   let rev = 0n, cost = 0n, outRev = 0n, houseRev = 0n;
   const outside = new Set<string>(), house = new Set<string>();
   const byWhat: PnL["byWhat"] = {};
-  for (const l of lines) {
-    if (l.kind === "decision") continue;
+  for (const line of lines) {
+    if (line.kind === "decision") continue;
+    // Re-classify with the current house set: a stored `outside: true` can be corrected (never the other way).
+    const l = knownHouse && line.outside && knownHouse.has(line.counterparty.toLowerCase()) ? { ...line, outside: false } : line;
     const a = BigInt(l.amountTinybar);
     const key = l.what.split(/[ :]/)[0];
     const b = (byWhat[`${l.kind}:${key}`] ??= { kind: l.kind, count: 0, hbar: 0 });
