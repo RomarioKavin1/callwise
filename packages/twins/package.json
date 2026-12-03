@@ -1,0 +1,28 @@
+{
+  "name": "@hearsay/twins",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "eval": "tsx eval/run.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.16.0",
+    "@hearsay/guard": "workspace:*",
+    "@hearsay/reader": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "dotenv": "^18.0.10",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

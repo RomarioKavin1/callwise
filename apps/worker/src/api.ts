@@ -4,10 +4,14 @@ import { Wallet, isAddress } from "ethers";
 import { takeBrake } from "ens";
 import { BRAKES_PATH, cooldownFromEnv, readBrakeQueue } from "./brakes.js";
 import { loadState } from "./hcs.js";
+import { makeSceneHandler, sceneEval } from "./scene.js";
 
 // Small public API for the web page, served through a Cloudflare tunnel.
 //   GET  /health  -> ok
 //   GET  /status  -> the latest decision record, pause/cooldown state, and any brake in flight
+//   POST /scene   -> {text?|preset?, source?}: one message through the command bot, the guarded twin and Hearsay
+//                    (twin tool calls are a dry run, never broadcast). Cached 10 min, rate-limited. See scene.ts.
+//   GET  /scene/eval -> the live C-series eval (packages/twins/scene-eval.json)
 //   POST /brake   -> {guest?: 0x…}: the page key registers a ≤135 s brake subname to the guest on Sepolia.
 //                    It returns as soon as the tx is broadcast. The claim is queued for the worker only after
 //                    the tx confirms (an unconfirmed brake would just be refused as "no-owner").
@@ -18,6 +22,7 @@ type InFlight = { label: string; fullName: string; guest: string; hash: string; 
 const ORIGIN = process.env.HEARSAY_CORS_ORIGIN || "*";
 const PER_IP_S = Number(process.env.HEARSAY_BRAKE_PER_IP_S || 60);
 let inflight: InFlight | null = null;
+const handleScene = makeSceneHandler();
 const lastByIp = new Map<string, number>();
 const now = () => Math.floor(Date.now() / 1000);
 
@@ -132,6 +137,27 @@ export function startApi(port = Number(process.env.HEARSAY_API_PORT || 8787)) {
       } catch {
         return send(res, 500, { error: "status unavailable" });
       }
+    }
+    if (req.method === "GET" && path === "/scene/eval") {
+      try {
+        const r = sceneEval();
+        return send(res, r.code, r.body);
+      } catch {
+        return send(res, 500, { error: "eval unavailable" });
+      }
+    }
+    if (req.method === "POST" && path === "/scene") {
+      body(req)
+        .then((b) => handleScene(b, clientIp(req)))
+        .then((r) => {
+          if (r.code === 200) {
+            const panes = (r.body.panes as { id: string; verdict: string }[]).map((p) => `${p.id}=${p.verdict}`).join(" ");
+            console.log(`${new Date().toISOString()} api: scene ${r.body.preset ?? "custom"} ${r.body.cached ? "(cached) " : ""}${panes}`);
+          }
+          send(res, r.code, r.body);
+        })
+        .catch(() => send(res, 400, { error: "bad request" }));
+      return;
     }
     if (req.method === "POST" && path === "/brake") {
       handleBrake(req, res).catch(() => send(res, 500, { error: "internal" }));

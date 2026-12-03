@@ -15,11 +15,12 @@
     "@hashgraph/hedera-agent-kit": "4.2.0",
     "@hearsay/guard": "workspace:*",
     "@hearsay/reader": "workspace:*",
+    "@hearsay/twins": "workspace:*",
     "@hiero-ledger/sdk": "^2.91.0",
     "dotenv": "^18.0.10",
+    "ens": "workspace:*",
     "ethers": "^6.17.0",
-    "zod": "4.6.7",
-    "ens": "workspace:*"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
