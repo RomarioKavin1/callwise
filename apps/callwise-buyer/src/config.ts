@@ -25,7 +25,9 @@ const num = (k: string, d: number) => (process.env[k] !== undefined && process.e
 export const CFG = {
   everyMin: num("CALLWISE_BUYER_EVERY_MIN", 15),
   /** Assumed HBAR value of acting on a correct call (see README: an assumption, not data). */
-  tradeEdge: num("CALLWISE_TRADE_EDGE", 0.5),
+  // Value (HBAR) of acting on a right call. Assumption: a ~300 HBAR book x ~0.5 % average 1 h move = ~1.5 HBAR.
+  // The live testnet swap is capped at 2 HBAR, so the trade is a proxy for that book, not the book itself.
+  tradeEdge: num("CALLWISE_TRADE_EDGE", 1.5),
   /** Swap size = capHbar * implied confidence, never above capHbar. */
   swapCapHbar: num("CALLWISE_BUYER_SWAP_CAP_HBAR", 2),
   slippageBps: num("CALLWISE_BUYER_SLIPPAGE_BPS", 500),

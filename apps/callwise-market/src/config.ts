@@ -23,8 +23,10 @@ export const TESTNET = {
 export const TINYBAR = 100_000_000n;
 export const ECON = {
   price: 100_000_000n, // 1 HBAR via x402
-  cover: 80_000_000n, // 0.8 HBAR escrowed per buyer
-  bond: 80_000_000n, // 0.8 HBAR per buyer slot
+  // Market keeps price - cover = 0.4 HBAR per buyer: it pays the cover tx gas (~0.2 HBAR) and stays profitable.
+  // A blind buyer at 50 % still loses: 0.5 x (0.6 + 0.6 - 1.0) - 0.5 x 1.0 = -0.4 HBAR per call.
+  cover: 60_000_000n, // 0.6 HBAR escrowed per buyer
+  bond: 60_000_000n, // 0.6 HBAR per buyer slot
   listingFee: 10_000_000n, // 0.1 HBAR
   maxBuyers: 3,
 };
@@ -35,6 +37,8 @@ export const HORIZON_S = DEMO ? DEMO_HORIZON_S : 3600;
 export const POST_INTERVAL_S = Number(process.env.CALLWISE_POST_INTERVAL_S || 3600);
 export const TICK_S = Number(process.env.CALLWISE_TICK_S || 60);
 export const SETTLE_GRACE_S = 10;
+/** After this long past expiry the market settles a house call itself (backstop). */
+export const SETTLE_BACKSTOP_S = Number(process.env.CALLWISE_SETTLE_BACKSTOP_S || 600);
 export const PORT = Number(process.env.CALLWISE_PORT || 8790);
 export const DATA_DIR = process.env.CALLWISE_DATA_DIR || join(APP_DIR, ".state");
 export const AUTOPOST = (process.env.CALLWISE_AUTOPOST ?? "1") !== "0";

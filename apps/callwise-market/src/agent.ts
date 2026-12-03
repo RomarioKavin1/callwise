@@ -3,7 +3,7 @@
 // after each step (salts are stored before postCall is sent, so a crash can't lose a reveal).
 import { randomBytes } from "node:crypto";
 import { hexlify, type Signer, Wallet } from "ethers";
-import { AUTOPOST, DEMO, ECON, HORIZON_S, POST_INTERVAL_S, SETTLE_GRACE_S, agent, houseSet, log, type Agent } from "./config.ts";
+import { AUTOPOST, DEMO, ECON, HORIZON_S, POST_INTERVAL_S, SETTLE_BACKSTOP_S, SETTLE_GRACE_S, agent, houseSet, log, type Agent } from "./config.ts";
 import { Books, Mutex } from "./market.ts";
 import { Escrow, getRound, latestRound, loadDeployment, recentPrices, revertName, type ChainCall } from "./escrow.ts";
 import { Hedera, evmTxFee, provider, sdkKey, sdkTxFee } from "./hedera.ts";
@@ -238,9 +238,16 @@ export class CallwiseAgent {
         path = ch.kind === "round" ? "settle" : "settleAtLatest";
         roundId = ch.kind === "round" ? ch.roundId : null;
       }
+      // Settling is permissionless. A house seller settles its own calls and pays the gas (it is the party paid on a
+      // HIT). The market settles only as a backstop: a call with no house seller (e.g. an outside seller's call our
+      // buyers are in), or a house call still open SETTLE_BACKSTOP_S after expiry. Only market-paid gas is booked.
+      const seller = rec.sellerName ? this.sellers[rec.sellerName as SellerName] : undefined;
+      const bySeller = !!seller && t < cc.expiry + SETTLE_BACKSTOP_S;
+      const signer = bySeller ? seller!.signer : this.marketSigner;
+      const mutex = bySeller ? seller!.mutex : this.marketMutex;
       try {
-        const hash = await this.marketMutex.run(() => (path === "settle" ? escrow.settle(this.marketSigner, id, roundId!) : escrow.settleAtLatest(this.marketSigner, id)));
-        this.books.trackFee("evm", hash, "gas");
+        const hash = await mutex.run(() => (path === "settle" ? escrow.settle(signer, id, roundId!) : escrow.settleAtLatest(signer, id)));
+        if (!bySeller) this.books.trackFee("evm", hash, "gas");
         this.store.update((st) => Object.assign(st.calls[rec.id], { settleTx: hash, settlePath: path + (roundId !== null ? `(${roundId})` : "") }));
       } catch (e) {
         const why = revertName(e, escrow.iface);

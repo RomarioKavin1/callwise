@@ -6,10 +6,10 @@ import { checkTerms, parseKey } from "../src/buy.ts";
 
 describe("ev", () => {
   it("matches the spec formula", () => {
-    // EV = (1-p)*0.6 - p*1.0 + p*tradeEdge
-    expect(buyerEV(0.5, 0)).toBeCloseTo(-0.2, 10); // blind buyer loses 0.2
-    expect(buyerEV(0.5, 0.5)).toBeCloseTo(0.05, 10);
-    expect(buyerEV(0, 0)).toBeCloseTo(0.6, 10);
+    // EV = (1-p)*0.2 - p*1.0 + p*tradeEdge  (price 1.0, cover 0.6, bond 0.6)
+    expect(buyerEV(0.5, 0)).toBeCloseTo(-0.4, 10); // blind buyer loses 0.4
+    expect(buyerEV(0.5, 0.5)).toBeCloseTo(-0.15, 10);
+    expect(buyerEV(0, 0)).toBeCloseTo(0.2, 10);
     expect(buyerEV(1, 0)).toBeCloseTo(-1, 10);
   });
   it("Beta(1,1) posterior", () => {
@@ -18,7 +18,7 @@ describe("ev", () => {
   });
   it("break-even p", () => {
     expect(buyerEV(breakEvenP(0.5), 0.5)).toBeCloseTo(0, 10);
-    expect(breakEvenP(0)).toBeCloseTo(0.375);
+    expect(breakEvenP(0)).toBeCloseTo(0.2 / 1.2);
   });
   it("wilson", () => {
     expect(wilsonLower(0, 0)).toBe(0);

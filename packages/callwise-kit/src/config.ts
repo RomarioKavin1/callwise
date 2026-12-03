@@ -12,7 +12,7 @@ export const KIT = {
   maxPriceTinybar: BigInt(process.env.CALLWISE_MAX_PRICE_TINYBAR || 100_000_000),
 };
 
-export const ECON = { price: 1.0, cover: 0.8, bond: 0.8 };
+export const ECON = { price: 1.0, cover: 0.6, bond: 0.6 };
 
 export const hashscan = {
   tx: (idOrTs: string) => `https://hashscan.io/testnet/transaction/${idOrTs}`,

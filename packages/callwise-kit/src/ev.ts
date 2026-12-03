@@ -1,11 +1,11 @@
 // Buyer maths from the spec ("Economics"): Beta(1,1) posterior hit probability and the buyer's EV in HBAR.
 //   EV = (1 - p) * (cover + bond - price) - p * price + p * tradeEdge
-// With the defaults (price 1.0, cover 0.8, bond 0.8) this is EV = (1-p)*0.6 - p*1.0 + p*tradeEdge.
+// With the defaults (price 1.0, cover 0.6, bond 0.6) this is EV = (1-p)*0.2 - p*1.0 + p*tradeEdge.
 // `tradeEdge` is what acting on a correct call is worth to the buyer (HBAR); it is an assumption, not data.
 // VOID (equal price) refunds everyone and is ignored here.
 
 export type Terms = { price: number; cover: number; bond: number };
-export const DEFAULT_TERMS: Terms = { price: 1.0, cover: 0.8, bond: 0.8 };
+export const DEFAULT_TERMS: Terms = { price: 1.0, cover: 0.6, bond: 0.6 };
 
 /** Posterior mean of the hit rate under a Beta(1,1) prior: (hits + 1) / (hits + misses + 2). */
 export function posteriorP(hits: number, misses: number): number {

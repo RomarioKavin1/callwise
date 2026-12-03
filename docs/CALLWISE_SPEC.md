@@ -36,9 +36,9 @@ All Hedera keys are ECDSA with an EVM alias. Each agent's EVM address is `CW_*_E
 | Parameter | Default |
 |---|---|
 | Price per buyer (x402 to the market) | **1.0 HBAR** |
-| Market fee kept | **0.2 HBAR** |
-| Cover escrowed per buyer | **0.8 HBAR** |
-| Bond per buyer (seller) | **0.8 HBAR** (the seller may raise it; it's the stated confidence) |
+| Market fee kept | **0.4 HBAR** (pays the ~0.2 HBAR cover gas; changed 06:40 after live P&L showed a loss) |
+| Cover escrowed per buyer | **0.6 HBAR** |
+| Bond per buyer (seller) | **0.6 HBAR** (the seller may raise it; it's the stated confidence) |
 | maxBuyers per call | **3** |
 | Listing fee per call (seller to the market, inside `postCall`) | **0.1 HBAR** |
 | Horizon | **1 h** |
@@ -55,11 +55,13 @@ All Hedera keys are ECDSA with an EVM alias. Each agent's EVM address is `CW_*_E
   - MISS: each buyer gets cover + bondPerBuyer, and the unsold bond returns to the seller.
   - VOID: refunds both ways.
 - **Why it's sound:**
-  - A blind buyer at 50 % loses 0.2 per call on average: 0.5 × (0.8 + 0.8 − 1.0) − 0.5 × 1.0.
+  - A blind buyer at 50 % loses 0.4 per call on average: 0.5 × (0.6 + 0.6 − 1.0) − 0.5 × 1.0.
   - A random seller loses the listing fee on average.
   - A skilled seller earns.
-  - The buyer's EV from seller hit-probability p (Beta(1,1) posterior from on-chain stats) is `EV = (1−p)·0.6 − p·1.0 + p·tradeEdge`. A buyer buys good sellers to **act on the call** (the trade), and bad sellers fund their buyers. Say this honestly in the README.
+  - The buyer's EV from seller hit-probability p (Beta(1,1) posterior from on-chain stats) is `EV = (1−p)·0.2 − p·1.0 + p·tradeEdge`. A buyer buys good sellers to **act on the call** (the trade), and bad sellers fund their buyers. Say this honestly in the README.
 - **Implied confidence** shown in ENS and on the page: `bond / (bond + cover)`.
+
+- **Who pays gas:** a house seller reveals **and settles** its own calls (it's the party paid on a HIT). The market settles only as a backstop, 10 min after expiry, or for calls without a house seller.
 
 ## Contract `CallEscrow` (packages/callwise-contracts, Foundry, solc 0.8.24, evm `paris`)
 ```
