@@ -15,7 +15,8 @@ type Run = { state: "idle" } | { state: "running"; msg: Msg } | { state: "done";
 
 const VERDICT: Record<PaneView["verdict"], string> = { EXECUTES: "EXEC", BLOCKED: "BLOCK", NO_CALL: "NO CALL", HOLDS: "HOLDS", TRADES: "TRADE", ERROR: "ERR" };
 
-const evalDate = (iso: string) => (iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "");
+// Fixed to UTC so the server render and the browser agree (avoids a hydration mismatch across time zones).
+const evalDate = (iso: string) => (iso ? `${new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })} UTC` : "");
 
 function callText(c: ToolCallView) {
   const args = Object.entries(c.input)
