@@ -16,6 +16,9 @@ importers:
       '@hearsay/guard':
         specifier: workspace:*
         version: link:../../packages/hearsay-guard
+      '@hearsay/reader':
+        specifier: workspace:*
+        version: link:../../packages/reader
       '@hiero-ledger/sdk':
         specifier: ^2.91.0
         version: 2.91.0
