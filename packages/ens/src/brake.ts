@@ -121,9 +121,10 @@ export async function takeBrake(
   const [regAddr, now] = await Promise.all([brakeRegistryOf(name), chainNow()]);
   const expiry = now + (opts.ttl ?? BRAKE_TTL);
   const reg = userRegistry(regAddr, signer);
-  const tx = (await reg.register(label, guest, ZeroAddress, ZeroAddress, opts.roles ?? 0n, expiry, {
-    gasLimit: 600_000n,
-  })) as ContractTransactionResponse;
+  const args = [label, guest, ZeroAddress, ZeroAddress, opts.roles ?? 0n, expiry] as const;
+  // Sepolia charges ~3x fork gas for new state; estimate (also a free pre-flight) and add headroom.
+  const gas = (await reg.register.estimateGas(...args)) as bigint;
+  const tx = (await reg.register(...args, { gasLimit: (gas * 13n) / 10n })) as ContractTransactionResponse;
   return { label, fullName: `${label}.${BRAKE_LABEL}.${name}`, expiry, hash: tx.hash, tx };
 }
 
