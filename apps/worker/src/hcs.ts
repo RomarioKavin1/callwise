@@ -3,10 +3,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client, PrivateKey, TopicCreateTransaction, TopicId, TopicMessageSubmitTransaction } from "@hiero-ledger/sdk";
 import { assertSize } from "@hearsay/guard";
+import type { BrakeState } from "./brakes.js";
 import { waitForTopicMessage } from "./hedera.js";
 
 /** Worker state, kept out of .env and out of git. */
-export type WorkerState = { topicId?: string; cycle: number; lastRecordJson: string | null };
+export type WorkerState = { topicId?: string; cycle: number; lastRecordJson: string | null; brake?: BrakeState };
 
 const STATE_PATH = join(dirname(fileURLToPath(import.meta.url)), "..", ".state.json");
 

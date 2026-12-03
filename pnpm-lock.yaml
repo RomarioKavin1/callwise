@@ -25,6 +25,9 @@ importers:
       dotenv:
         specifier: ^18.0.10
         version: 18.0.10
+      ens:
+        specifier: workspace:*
+        version: link:../../packages/ens
       ethers:
         specifier: ^6.17.0
         version: 6.17.0
@@ -41,6 +44,9 @@ importers:
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(tsx@4.23.15))
 
   packages/ens:
     dependencies:

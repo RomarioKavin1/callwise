@@ -1,9 +1,18 @@
 import type { Band } from "@hearsay/guard";
+import { ensBandSource, type BrakeVerdict } from "ens";
 
-/** Where the owner's band comes from. Gate 2 adds an ENS (`hearsay.band`) implementation. */
+/** Where the owner's band comes from. `label` goes into the HCS record as `bandSrc`. */
 export interface BandSource {
   readonly label: string;
+  /** ENS name the band (and brakes) live under, if any. */
+  readonly ens?: string;
   read(): Promise<Band>;
+}
+
+/** The ENS side the worker needs: the owner's band and the brake check. Injectable for tests. */
+export interface EnsPort extends BandSource {
+  readonly ens: string;
+  verifyBrake(label: string, used: ReadonlySet<string>): Promise<BrakeVerdict>;
 }
 
 export function parseBand(s: string): Band {
@@ -22,10 +31,34 @@ export class StaticBandSource implements BandSource {
   }
 }
 
-/** CLI `--band 40-60` wins, then $HEARSAY_BAND, then 40-60. */
-export function bandSourceFromArgs(argv: string[]): BandSource {
+/** `hearsay.band` on `name`, read through the Universal Resolver on Sepolia. Brakes are checked under the same name. */
+export function ensPort(name: string): EnsPort {
+  const src = ensBandSource(name);
+  return {
+    label: `ens:${name}`,
+    ens: name,
+    read: async () => {
+      const b = await src.readBand();
+      return { lo: b.lo, hi: b.hi };
+    },
+    verifyBrake: (label, used) => src.verifyBrake(label, undefined, used),
+  };
+}
+
+/** A source that always fails: used when no ENS name is configured, so the cycle holds instead of guessing. */
+export function missingBandSource(why: string): BandSource {
+  return {
+    label: "ens:?",
+    read: async () => {
+      throw new Error(why);
+    },
+  };
+}
+
+/** `--band 40-60` is a manual override (bandSrc "cli"); otherwise the band is read from ENS_NAME. */
+export function bandSourceFromArgs(argv: string[], ensName = process.env.ENS_NAME?.trim()): BandSource {
   const i = argv.indexOf("--band");
-  if (i >= 0 && argv[i + 1]) return new StaticBandSource(argv[i + 1], `cli:${argv[i + 1]}`);
-  if (process.env.HEARSAY_BAND) return new StaticBandSource(process.env.HEARSAY_BAND, `env:${process.env.HEARSAY_BAND}`);
-  return new StaticBandSource("40-60", "default:40-60");
+  if (i >= 0 && argv[i + 1]) return new StaticBandSource(argv[i + 1], "cli");
+  if (ensName) return ensPort(ensName);
+  return missingBandSource("ENS_NAME not set and no --band given");
 }

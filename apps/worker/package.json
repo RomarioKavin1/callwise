@@ -7,7 +7,8 @@
     "gate1": "tsx src/gate1.ts",
     "cycle": "tsx src/cycle.ts",
     "typecheck": "tsc --noEmit",
-    "test": "echo 'worker: no unit tests here (logic is tested in @hearsay/guard)'"
+    "test": "vitest run",
+    "e2e3": "tsx src/e2e3.ts"
   },
   "dependencies": {
     "@hashgraph/hedera-agent-kit": "4.2.0",
@@ -16,11 +17,13 @@
     "@hiero-ledger/sdk": "^2.91.0",
     "dotenv": "^18.0.10",
     "ethers": "^6.17.0",
-    "zod": "4.6.7"
+    "zod": "4.6.7",
+    "ens": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
     "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   }
 }

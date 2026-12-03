@@ -5,11 +5,15 @@ import { admissible } from "./decider.js";
 export const HCS_MAX_BYTES = 1024;
 export const GENESIS_HASH = "0".repeat(64);
 
+/** One brake claim as checked this cycle. `ok` means it was honoured (it can only pause). */
+export type BrakeLog = { label: string; ttl: number; ok: boolean; reason?: string };
+
 export type DecisionRecord = {
   v: 1;
   cycle: number;
   ts: number;
-  band: [number, number];
+  /** null when the band could not be read (the cycle then holds: fail closed). */
+  band: [number, number] | null;
   bandSrc: string;
   oracle: { chainlink: number; spot: number; ageS: number; devPct: number };
   holdings: { hbar: number; usdc: number; sharePct: number };
@@ -17,13 +21,19 @@ export type DecisionRecord = {
   decision: { action: Decision["action"]; amountHbar: number; minOut: string | null; targetPct: number | null; reason: string };
   swapTx: string | null;
   swapStatus: string | null;
+  /** ENS name the band and brakes are read under. */
+  ens?: string;
+  /** Present when a brake paused this cycle: the label and seconds of pause left. */
+  pause?: { label: string; left: number };
+  /** Brake claims checked this cycle (at most 3 logged). */
+  brakes?: BrakeLog[];
   prevHash: string;
 };
 
 export type RecordInput = {
   cycle: number;
   ts: number;
-  band: Band;
+  band: Band | null;
   bandSrc: string;
   chainlink: number;
   spot: number;
@@ -33,6 +43,9 @@ export type RecordInput = {
   minOut?: string | null;
   swapTx?: string | null;
   swapStatus?: string | null;
+  ens?: string;
+  pause?: { label: string; left: number };
+  brakes?: BrakeLog[];
 };
 
 export const sha256Hex = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
@@ -49,7 +62,7 @@ export function buildRecord(input: RecordInput, prevJson: string | null): { reco
     v: 1,
     cycle: input.cycle,
     ts: input.ts,
-    band: [input.band.lo, input.band.hi],
+    band: input.band ? [input.band.lo, input.band.hi] : null,
     bandSrc: input.bandSrc.slice(0, 40),
     oracle: { chainlink: r(input.chainlink, 8), spot: r(input.spot, 8), ageS: d.weights.ageS, devPct: d.weights.devPct },
     holdings: { hbar: r(input.holdings.hbar, 4), usdc: r(input.holdings.usdc, 6), sharePct: d.weights.sharePct },
@@ -68,6 +81,18 @@ export function buildRecord(input: RecordInput, prevJson: string | null): { reco
     },
     swapTx: input.swapTx ?? null,
     swapStatus: input.swapStatus ?? null,
+    ...(input.ens ? { ens: input.ens.slice(0, 64) } : {}),
+    ...(input.pause ? { pause: { label: input.pause.label.slice(0, 40), left: input.pause.left } } : {}),
+    ...(input.brakes?.length
+      ? {
+          brakes: input.brakes.slice(0, 3).map((b) => ({
+            label: b.label.slice(0, 40),
+            ttl: b.ttl,
+            ok: b.ok,
+            ...(b.reason && b.reason !== "ok" ? { reason: b.reason.slice(0, 24) } : {}),
+          })),
+        }
+      : {}),
     prevHash: prevJson === null ? GENESIS_HASH : sha256Hex(prevJson),
   };
   const json = JSON.stringify(record);
