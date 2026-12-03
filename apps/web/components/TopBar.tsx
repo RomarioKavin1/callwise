@@ -9,18 +9,17 @@ export function TopBar() {
   return (
     <header className="topbar">
       <a href="#top" className="wordmark" aria-label="Hearsay, back to top">
-        HEARSAY
+        hearsay
       </a>
-      <span className="topbar-net">Hedera testnet · ENS Sepolia</span>
       <span className={`lamp lamp--${state}`} role="status" aria-live="polite">
         <span className="lamp-dot" aria-hidden="true" />
-        {state === "live" && <>Agent live · cycle {status?.cycle ?? "—"}</>}
+        {state === "live" && <>Agent live</>}
         {state === "paused" && <>Paused · {fmtClock(left)}</>}
-        {state === "connecting" && <>Connecting to agent…</>}
-        {state === "offline" && <>Agent API unreachable</>}
+        {state === "connecting" && <>Connecting…</>}
+        {state === "offline" && <>Agent offline</>}
       </span>
-      <a href="#brake" className="topbar-action">
-        Take the brake
+      <a href="#brake" className="btn btn--pink btn--small">
+        Hit the brake
       </a>
     </header>
   );

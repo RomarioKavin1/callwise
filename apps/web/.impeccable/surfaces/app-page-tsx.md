@@ -5,22 +5,22 @@ primary_target: "app/page.tsx"
 related_targets: []
 ---
 
-# Surface: Hearsay live demo page (app/page.tsx)
+# Surface: Hearsay landing + live demo (app/page.tsx)
 
-Mode: Persuade. Audience: hackathon judges (Hedera, ENS) opening the demo URL on laptop or phone; they act by verifying live (HashScan, Etherscan) and by taking the brake. Constraints: ENS values read live; recorded vs live always labelled; honest limits shown. Chosen unattended (subagent, no question channel): assigned direction, code-led (no image generation).
+Mode: Persuade. Audience: hackathon judges and anyone letting an AI agent touch their money; laptop or phone, daylight. They act by trying to trick the agent (live scene) and by hitting the brake. Constraints: ENS values read live, recorded vs live labelled, dry run labelled, honest limits in the footer, detail lives in the README. Redesign replaces the flight-strip board world. Unattended subagent: brief pinned the world, no roll, no question channel.
 
 ## Direction contract
 
-THESIS: Every message the agent hears is a flight progress strip on a controller's board: it gets read, annotated and filed, never obeyed. Refuses the category default of a dark crypto dashboard of glowing stat cards.
+THESIS: A consumer product page that sells one promise, "your agent hears everything, obeys only you", with Y2K chrome objects acting it out. Refuses the dark crypto dashboard and the wall-of-text explainer.
 
-OWN-WORLD: Slate-blue console ground (strip bay metal), paper strips in real strip colours (buff, blue, salmon) seated in bay rails, data in a measured mono, console labels in a condensed grotesk, controller annotations as red-pen SVG strokes (strike-through, circle, tick). No glow, no gradients, no glass.
+OWN-WORLD: Pale silver-lilac ground; electric blue (#1f3dff) drenches the trick-it desktop; chrome objects drawn as SVG (speech bubble, spiky star, chain links), an iridescent soap-bubble shield, a glossy pink octagon brake; acid lime for "held", hot pink for "obeyed". Unbounded for display, Pixelify Sans for buttons and labels, Hanken Grotesk body, JetBrains Mono only for hashes and numbers. Y2K OS windows (gradient title bars, pixel close boxes) hold the agents. Pixel-art icons on a 16 grid, authored in-house.
 
-STORY: A judge sees one relayed command land on three strips: two obey, Hearsay strikes it in red pen as testimony with weight 0. They then watch the live strip board (band, oracle, decision), verify the hash chain strip by strip, read the ENS records live, and pull the brake strip themselves.
+STORY: Visitor reads the promise, sees a chrome command bubble bounce off the bubble shield, presses "Try to trick it", watches two bots obey and Hearsay hold, scans four benefits, watches the live gauge, hits the brake, and finds the proof numbers with explorer links.
 
-FIRST VIEWPORT: Hero line set large in condensed grotesk on the console, sub-line beneath; directly under it the three strip bays begin at full width (desktop three columns, phone stacked), the relayed message printed on each strip, Hearsay's strip struck through in red pen. A "Take the brake" action is visible in the top bar on desktop.
+FIRST VIEWPORT: Left: hero line in Unbounded at display size, one support line, two chunky CTAs ("Try to trick it" primary, "Hit the brake"). Right (below on phone): the chrome composition, speech bubble deflecting off the iridescent bubble, star, brake octagon, chain links. Top bar: wordmark, live lamp, brake button.
 
-FORM: Air-traffic-control flight progress strip board, position 4 of the ordered list (seed:9095090c150354b3). Raises: from the catalog-sleeve challenger, strict sequence numbering (HCS sequence numbers are the only record identifiers; the feed is the index). From the oscilloscope challenger, one 0–100 graticule with ten divisions measures every percentage. From the sewing-pattern challenger, the committed value draws solid and the others dashed (band solid, target dashed).
+FORM: seed: none (pinned) "Use y2k as the design standard, a lot of abstract shapes that relate to the website" plus the user's seven-section page structure.
 
-Signature interaction: the red-pen strike drawing across the relayed instruction on Hearsay's strip; the brake strip moves from the "sent" rail to "paused" to "expired".
+Signature interaction: on a run, the message bubble drops into three windows; two stamp OBEYED in pink, Hearsay's bubble bounces off and stamps HELD in lime. The brake ring counts down two minutes.
 
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance

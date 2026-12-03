@@ -21,3 +21,4 @@ export const hashscan = {
 };
 export const etherscanTx = (h: string) => `https://sepolia.etherscan.io/tx/${h}`;
 export const etherscanAddr = (a: string) => `https://sepolia.etherscan.io/address/${a}`;
+export const GITHUB = "https://github.com/RomarioKavin1/hearsay";
