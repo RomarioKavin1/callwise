@@ -1,0 +1,70 @@
+// Env, accounts and economics for the Callwise market agent. Keys are read here and never printed.
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import dotenv from "dotenv";
+
+const here = dirname(fileURLToPath(import.meta.url));
+export const APP_DIR = join(here, "..");
+export const REPO_DIR = join(APP_DIR, "..", "..");
+dotenv.config({ path: join(REPO_DIR, ".env"), quiet: true });
+
+if ((process.env.HEDERA_NETWORK || "testnet") !== "testnet") throw new Error("callwise-market runs on testnet only");
+
+export const TESTNET = {
+  rpc: process.env.CALLWISE_HEDERA_RPC || "https://testnet.hashio.io/api",
+  chainId: 296,
+  mirror: "https://testnet.mirrornode.hedera.com/api/v1",
+  feed: "0x59bC155EB6c6C415fE43255aF66EcF0523c92B4a",
+  facilitator: "https://api.testnet.blocky402.com",
+  network: "hedera:testnet" as const,
+};
+
+/** Economics, all in tinybar (1e8 per HBAR). */
+export const TINYBAR = 100_000_000n;
+export const ECON = {
+  price: 100_000_000n, // 1 HBAR via x402
+  cover: 80_000_000n, // 0.8 HBAR escrowed per buyer
+  bond: 80_000_000n, // 0.8 HBAR per buyer slot
+  listingFee: 10_000_000n, // 0.1 HBAR
+  maxBuyers: 3,
+};
+
+export const DEMO_HORIZON_S = Number(process.env.CALLWISE_DEMO_HORIZON || 0) || 0;
+export const DEMO = DEMO_HORIZON_S > 0;
+export const HORIZON_S = DEMO ? DEMO_HORIZON_S : 3600;
+export const POST_INTERVAL_S = Number(process.env.CALLWISE_POST_INTERVAL_S || 3600);
+export const TICK_S = Number(process.env.CALLWISE_TICK_S || 60);
+export const SETTLE_GRACE_S = 10;
+export const PORT = Number(process.env.CALLWISE_PORT || 8790);
+export const DATA_DIR = process.env.CALLWISE_DATA_DIR || join(APP_DIR, ".state");
+export const AUTOPOST = (process.env.CALLWISE_AUTOPOST ?? "1") !== "0";
+
+export type Agent = { name: string; id: string; key: string; evm: string };
+
+function need(name: string): string {
+  const v = process.env[name];
+  if (!v) throw new Error(`missing env ${name}`);
+  return v;
+}
+
+export function agent(name: "MARKET" | "MOMO" | "NEWSY" | "BUYER"): Agent {
+  return { name: name.toLowerCase(), id: need(`CW_${name}_ID`), key: need(`CW_${name}_KEY`), evm: need(`CW_${name}_EVM`).toLowerCase() };
+}
+
+/** Our own accounts (ids and EVM addresses). A counterparty outside this set is "outside". */
+export function houseSet(env: NodeJS.ProcessEnv = process.env): Set<string> {
+  const s = new Set<string>();
+  for (const n of ["MARKET", "MOMO", "NEWSY", "BUYER"]) {
+    for (const k of [`CW_${n}_ID`, `CW_${n}_EVM`]) {
+      const v = env[k];
+      if (v) s.add(v.toLowerCase());
+    }
+  }
+  return s;
+}
+
+export const hashscanTx = (consensusOrId: string) => `https://hashscan.io/testnet/transaction/${consensusOrId}`;
+export const hashscanTopic = (id: string) => `https://hashscan.io/testnet/topic/${id}`;
+export const hashscanAccount = (id: string) => `https://hashscan.io/testnet/account/${id}`;
+export const hashscanContract = (id: string) => `https://hashscan.io/testnet/contract/${id}`;
+export const log = (...a: unknown[]) => console.log(new Date().toISOString(), ...a);

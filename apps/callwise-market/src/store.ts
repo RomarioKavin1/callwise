@@ -1,0 +1,88 @@
+// Crash-safe local state (`.state/state.json`, gitignored, mode 600): written atomically (tmp + rename) after
+// every change. Salts live here and nowhere else until the reveal.
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+export type Buyer = { account: string; evm: string; paymentTx: string; coverTx?: string; at: number };
+
+export type CallRec = {
+  id: string;
+  seller: string; // EVM address, lower-case
+  sellerName?: string; // "momo" | "newsy" for house sellers
+  commit: string;
+  up?: boolean; // house only; private until revealed
+  salt?: string; // house only; private until revealed
+  why?: string;
+  horizon: number;
+  postedAt: number;
+  expiry: number;
+  buyDeadline: number;
+  revealDeadline: number;
+  startPrice?: string;
+  startRound?: string;
+  coverPerBuyer: string;
+  bondPerBuyer: string;
+  maxBuyers: number;
+  postTx?: string;
+  buyers: Buyer[];
+  revealed?: boolean;
+  revealTx?: string;
+  settled?: boolean;
+  outcome?: "hit" | "miss" | "void";
+  endPrice?: string;
+  endRound?: string;
+  settleTx?: string;
+  settlePath?: string;
+  settledAt?: number;
+  statsWritten?: boolean;
+  ensTx?: string;
+  hcs: { post?: boolean; cover?: number; reveal?: boolean; settle?: boolean };
+  listingBooked?: boolean;
+  demo?: boolean;
+};
+
+/** A seller's call between "salt chosen" and "postCall confirmed". Lets a restart adopt the on-chain call. */
+export type PendingPost = { seller: string; sellerName: string; up: boolean; salt: string; commit: string; horizon: number; why: string; at: number; demo?: boolean; tx?: string };
+
+export type LedgerRow = { json: string; seq?: number; consensus?: string };
+export type FeeItem = { kind: "sdk" | "evm"; id: string; what: string; at: number; tries?: number };
+export type OutboxItem = { topic: "calls" | "ledger"; json: string; ledgerN?: number };
+
+export type State = {
+  v: 1;
+  topics?: { calls: string; ledger: string; createTx?: string[] };
+  ledger: LedgerRow[];
+  calls: Record<string, CallRec>;
+  pending: PendingPost[];
+  payments: Record<string, { callId: string; payer: string; status: "pending" | "covered" | "refunded" | "refund-failed"; at: number; coverTx?: string; refundTx?: string; error?: string }>;
+  sellers: Record<string, { nextPostAt: number; lastPostAt?: number }>;
+  outbox: OutboxItem[];
+  fees: FeeItem[];
+  syncedCallCount: number;
+};
+
+export const emptyState = (): State => ({ v: 1, ledger: [], calls: {}, pending: [], payments: {}, sellers: {}, outbox: [], fees: [], syncedCallCount: 0 });
+
+export class Store {
+  readonly path: string | null;
+  state: State;
+  /** `dir = null` keeps state in memory only (tests). */
+  constructor(dir: string | null) {
+    this.path = dir === null ? null : join(dir, "state.json");
+    if (dir !== null) mkdirSync(dir, { recursive: true, mode: 0o700 });
+    this.state = this.path && existsSync(this.path) ? { ...emptyState(), ...(JSON.parse(readFileSync(this.path, "utf8")) as State) } : emptyState();
+  }
+  save(): void {
+    if (!this.path) return;
+    const tmp = `${this.path}.tmp`;
+    writeFileSync(tmp, JSON.stringify(this.state, null, 1) + "\n", { mode: 0o600 });
+    renameSync(tmp, this.path);
+  }
+  /** Mutate and persist. */
+  update<T>(fn: (s: State) => T): T {
+    const r = fn(this.state);
+    this.save();
+    return r;
+  }
+}
+

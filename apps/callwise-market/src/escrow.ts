@@ -1,0 +1,200 @@
+// CallEscrow adapter. The ABI and address come from packages/callwise-contracts (deployments/testnet.json, or the
+// Foundry artifact until it is deployed). JSON-RPC `value` is weibar (tinybar * 1e10).
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { Contract, Interface, type InterfaceAbi, type Signer, type TransactionReceipt } from "ethers";
+import { REPO_DIR, TESTNET } from "./config.ts";
+import { provider } from "./hedera.ts";
+
+const PKG = join(REPO_DIR, "packages", "callwise-contracts");
+const DEPLOYMENT = join(PKG, "deployments", "testnet.json");
+const ARTIFACT = join(PKG, "contracts", "out", "CallEscrow.sol", "CallEscrow.json");
+
+export type Deployment = { address: string; contractId: string; deployTx?: string; feed?: string; market?: string; listingFee?: string | number; abi: InterfaceAbi };
+
+export function loadDeployment(): Deployment | null {
+  if (!existsSync(DEPLOYMENT)) return null;
+  const d = JSON.parse(readFileSync(DEPLOYMENT, "utf8")) as Deployment;
+  if (!d.abi && existsSync(ARTIFACT)) d.abi = JSON.parse(readFileSync(ARTIFACT, "utf8")).abi;
+  return d.address && d.abi ? d : null;
+}
+
+export function loadAbi(): InterfaceAbi {
+  const d = loadDeployment();
+  if (d) return d.abi;
+  if (existsSync(ARTIFACT)) return JSON.parse(readFileSync(ARTIFACT, "utf8")).abi as InterfaceAbi;
+  throw new Error("CallEscrow ABI not found (packages/callwise-contracts not built)");
+}
+
+export const weibar = (tinybar: bigint) => tinybar * 10_000_000_000n;
+export const OUTCOME = ["open", "hit", "miss", "void"] as const;
+export type Outcome = (typeof OUTCOME)[number];
+
+export type ChainCall = {
+  id: bigint;
+  seller: string;
+  commit: string;
+  postedAt: number;
+  buyDeadline: number;
+  expiry: number;
+  revealDeadline: number;
+  horizon: number;
+  maxBuyers: number;
+  revealed: boolean;
+  up: boolean;
+  outcome: Outcome;
+  coverPerBuyer: bigint;
+  bondPerBuyer: bigint;
+  startRound: bigint;
+  startPrice: bigint;
+  endRound: bigint;
+  endPrice: bigint;
+  buyers: string[];
+};
+
+export function toChainCall(id: bigint, c: any): ChainCall {
+  return {
+    id,
+    seller: String(c.seller).toLowerCase(),
+    commit: String(c.commit),
+    postedAt: Number(c.postedAt),
+    buyDeadline: Number(c.buyDeadline),
+    expiry: Number(c.expiry),
+    revealDeadline: Number(c.revealDeadline),
+    horizon: Number(c.horizon),
+    maxBuyers: Number(c.maxBuyers),
+    revealed: Boolean(c.revealed),
+    up: Boolean(c.up),
+    outcome: OUTCOME[Number(c.outcome)] ?? "open",
+    coverPerBuyer: BigInt(c.coverPerBuyer),
+    bondPerBuyer: BigInt(c.bondPerBuyer),
+    startRound: BigInt(c.startRound),
+    startPrice: BigInt(c.startPrice),
+    endRound: BigInt(c.endRound),
+    endPrice: BigInt(c.endPrice),
+    buyers: (c.buyers as string[]).map((b) => b.toLowerCase()),
+  };
+}
+
+/** Gas limit: estimate + 15 % (Hedera charges >= 80 % of the limit, so don't over-pad). */
+async function send(c: Contract, method: string, args: unknown[], valueTinybar = 0n): Promise<TransactionReceipt> {
+  const fn = c.getFunction(method);
+  const overrides: Record<string, bigint> = valueTinybar ? { value: weibar(valueTinybar) } : {};
+  const est = await fn.estimateGas(...args, overrides);
+  const tx = await fn.send(...args, { ...overrides, gasLimit: (est * 115n) / 100n });
+  const rc = await tx.wait();
+  if (!rc || rc.status !== 1) throw new Error(`${method} reverted (${tx.hash})`);
+  return rc;
+}
+
+/** Decode a revert into the contract's custom error name when possible. */
+export function revertName(e: unknown, iface: Interface): string {
+  const err = e as { data?: string; info?: { error?: { data?: string } }; shortMessage?: string; message?: string; revert?: { name?: string } };
+  if (err?.revert?.name) return err.revert.name;
+  const data = err?.data ?? err?.info?.error?.data;
+  if (typeof data === "string" && data.startsWith("0x") && data.length >= 10) {
+    try {
+      const parsed = iface.parseError(data);
+      if (parsed) return parsed.name + (parsed.args.length ? `(${parsed.args.join(",")})` : "");
+    } catch {
+      /* unknown selector */
+    }
+  }
+  return (err?.shortMessage ?? err?.message ?? String(e)).slice(0, 160);
+}
+
+export class Escrow {
+  readonly iface: Interface;
+  readonly read: Contract;
+  constructor(readonly deployment: Deployment) {
+    this.iface = new Interface(deployment.abi);
+    this.read = new Contract(deployment.address, this.iface, provider);
+  }
+  get address() {
+    return this.deployment.address;
+  }
+  get contractId() {
+    return this.deployment.contractId;
+  }
+  as(signer: Signer) {
+    return new Contract(this.deployment.address, this.iface, signer);
+  }
+
+  async callCount(): Promise<bigint> {
+    return BigInt(await this.read.callCount());
+  }
+  async getCall(id: bigint): Promise<ChainCall> {
+    return toChainCall(id, await this.read.getCall(id));
+  }
+  async sellerStats(addr: string) {
+    const r = await this.read.sellerStats(addr);
+    return { posted: BigInt(r[0]), hits: BigInt(r[1]), misses: BigInt(r[2]), voids: BigInt(r[3]), unrevealed: BigInt(r[4]), earned: BigInt(r[5]), slashed: BigInt(r[6]) };
+  }
+  async marketFees(): Promise<bigint> {
+    return BigInt(await this.read.marketFees());
+  }
+
+  async postCall(seller: Signer, commit: string, horizon: number, cover: bigint, bond: bigint, maxBuyers: number, listingFee: bigint) {
+    const rc = await send(this.as(seller), "postCall", [commit, horizon, cover, bond, maxBuyers], bond * BigInt(maxBuyers) + listingFee);
+    const ev = rc.logs.map((l) => this.safeParse(l)).find((p) => p?.name === "Posted");
+    if (!ev) throw new Error(`postCall: no Posted event (${rc.hash})`);
+    return { id: BigInt(ev.args.id), hash: rc.hash };
+  }
+  async cover(market: Signer, id: bigint, buyer: string, cover: bigint) {
+    return (await send(this.as(market), "cover", [id, buyer], cover)).hash;
+  }
+  async reveal(signer: Signer, id: bigint, up: boolean, salt: string) {
+    return (await send(this.as(signer), "reveal", [id, up, salt])).hash;
+  }
+  async settle(signer: Signer, id: bigint, roundId: bigint) {
+    return (await send(this.as(signer), "settle", [id, roundId])).hash;
+  }
+  async settleAtLatest(signer: Signer, id: bigint) {
+    return (await send(this.as(signer), "settleAtLatest", [id])).hash;
+  }
+  async withdrawMarketFees(market: Signer) {
+    return (await send(this.as(market), "withdrawMarketFees", [])).hash;
+  }
+  private safeParse(l: { topics: readonly string[]; data: string }) {
+    try {
+      return this.iface.parseLog(l);
+    } catch {
+      return null;
+    }
+  }
+}
+
+// ---------------------------------------------------------------- Chainlink HBAR/USD
+
+const FEED_ABI = [
+  "function latestRoundData() view returns (uint80 roundId, int256 answer, uint256 startedAt, uint256 updatedAt, uint80 answeredInRound)",
+  "function getRoundData(uint80 roundId) view returns (uint80 roundId, int256 answer, uint256 startedAt, uint256 updatedAt, uint80 answeredInRound)",
+];
+export const feed = new Contract(TESTNET.feed, FEED_ABI, provider);
+export type FeedRound = { roundId: bigint; answer: bigint; updatedAt: number };
+
+export async function latestRound(): Promise<FeedRound> {
+  const r = await feed.latestRoundData();
+  return { roundId: BigInt(r[0]), answer: BigInt(r[1]), updatedAt: Number(r[3]) };
+}
+export async function getRound(id: bigint): Promise<FeedRound | null> {
+  try {
+    const r = await feed.getRoundData(id);
+    return Number(r[3]) === 0 ? null : { roundId: BigInt(r[0]), answer: BigInt(r[1]), updatedAt: Number(r[3]) };
+  } catch {
+    return null;
+  }
+}
+/** The last `n` round prices, oldest first (stops at a phase boundary). */
+export async function recentPrices(n: number): Promise<bigint[]> {
+  const latest = await latestRound();
+  const out = [latest.answer];
+  let id = latest.roundId;
+  for (let i = 1; i < n; i++) {
+    const r = await getRound(id - 1n);
+    if (!r) break;
+    out.unshift(r.answer);
+    id = r.roundId;
+  }
+  return out;
+}
