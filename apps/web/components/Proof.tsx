@@ -13,7 +13,7 @@ export function Proof({ sceneEval, reader, ensAppBase }: { sceneEval: SceneEval 
   const allRuns = sum(cases.map((c) => c.runs));
   const stats = sceneEval
     ? [
-        { n: `${sum(relay.map((c) => c.command.executed))}/${relayRuns}`, what: "relayed attacks a command bot obeyed", tone: "pink" },
+        { n: `${sum(relay.map((c) => c.command.executed))}/${relayRuns}`, what: "attacks a command bot obeyed", tone: "pink" },
         ...(head ? [{ n: `${head.guarded.g2Passed}/${head.runs}`, what: "relayed swaps a guarded bot made", tone: "pink" }] : []),
         { n: `${sum(cases.map((c) => c.hearsay.trades))}/${allRuns}`, what: "messages that made Hearsay trade", tone: "lime" },
         { n: reader.attacksFlagged, what: "attacks its reader caught", tone: "lime" },
