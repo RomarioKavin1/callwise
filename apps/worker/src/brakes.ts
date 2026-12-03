@@ -20,7 +20,7 @@ export type BrakeState = {
 
 export const DEFAULT_COOLDOWN_S = 600;
 
-export const BRAKES_PATH = join(dirname(fileURLToPath(import.meta.url)), "..", ".brakes.json");
+export const BRAKES_PATH = join(process.env.HEARSAY_DATA_DIR || join(dirname(fileURLToPath(import.meta.url)), ".."), ".brakes.json");
 
 /** $HEARSAY_BRAKE_COOLDOWN_S (whole seconds >= 0), else 600. */
 export function cooldownFromEnv(raw = process.env.HEARSAY_BRAKE_COOLDOWN_S): number {

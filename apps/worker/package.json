@@ -8,7 +8,8 @@
     "cycle": "tsx src/cycle.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "e2e3": "tsx src/e2e3.ts"
+    "e2e3": "tsx src/e2e3.ts",
+    "loop": "tsx src/loop.ts"
   },
   "dependencies": {
     "@hashgraph/hedera-agent-kit": "4.2.0",

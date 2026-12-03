@@ -9,7 +9,8 @@ import { waitForTopicMessage } from "./hedera.js";
 /** Worker state, kept out of .env and out of git. */
 export type WorkerState = { topicId?: string; cycle: number; lastRecordJson: string | null; brake?: BrakeState };
 
-const STATE_PATH = join(dirname(fileURLToPath(import.meta.url)), "..", ".state.json");
+/** State lives in $HEARSAY_DATA_DIR when set (the deployed container mounts a volume there), else apps/worker. */
+const STATE_PATH = join(process.env.HEARSAY_DATA_DIR || join(dirname(fileURLToPath(import.meta.url)), ".."), ".state.json");
 
 export function loadState(): WorkerState {
   if (!existsSync(STATE_PATH)) return { cycle: 0, lastRecordJson: null };

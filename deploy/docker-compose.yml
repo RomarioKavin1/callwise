@@ -1,0 +1,20 @@
+# Everything for Hearsay on this host lives in this folder (~/hearsay).
+# Remove it completely: docker compose down --rmi all && cd ~ && rm -rf ~/hearsay
+name: hearsay
+services:
+  worker:
+    build:
+      context: ./app
+      dockerfile: deploy/Dockerfile
+    image: hearsay-worker:latest
+    container_name: hearsay-worker
+    restart: unless-stopped
+    env_file: ./.env
+    environment:
+      HEARSAY_DATA_DIR: /data
+    volumes:
+      - ./data:/data
+    mem_limit: 768m
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }

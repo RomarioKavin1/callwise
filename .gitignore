@@ -7,3 +7,4 @@ dist
 *.keys.json
 .DS_Store
 .claude/worktrees
+*.log
