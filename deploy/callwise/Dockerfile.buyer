@@ -1,0 +1,16 @@
+# Callwise house buyer (apps/callwise-buyer) with the buyer kit. Multi-arch base.
+FROM node:24-slim
+RUN corepack enable && corepack prepare pnpm@10.34.1 --activate
+WORKDIR /app
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json ./
+COPY packages/callwise-ens ./packages/callwise-ens
+COPY packages/callwise-contracts/package.json ./packages/callwise-contracts/package.json
+COPY packages/callwise-contracts/src ./packages/callwise-contracts/src
+COPY packages/callwise-contracts/deployments ./packages/callwise-contracts/deployments
+COPY packages/callwise-kit ./packages/callwise-kit
+COPY apps/callwise-buyer ./apps/callwise-buyer
+RUN pnpm install --frozen-lockfile --filter callwise-buyer...
+ENV NODE_ENV=production CALLWISE_BUYER_STATE_DIR=/data
+USER node
+WORKDIR /app/apps/callwise-buyer
+CMD ["node_modules/.bin/tsx", "src/main.ts"]

@@ -1,0 +1,26 @@
+# The house buyer, as an opt-in overlay on docker-compose.yml (deploy.sh does not start it, and its .env
+# whitelist deliberately leaves the buyer key out). To run it on the host:
+#   1. put CW_BUYER_ID, CW_BUYER_KEY, CW_BUYER_EVM (and SEPOLIA_RPC, CALLWISE_ENS) in ~/callwise/buyer.env, mode 600
+#   2. docker compose -f docker-compose.yml -f docker-compose.buyer.yml up -d --build buyer
+# Add CALLWISE_BUYER_DRY_RUN=1 to buyer.env to decide without paying.
+services:
+  buyer:
+    build:
+      context: ./app
+      dockerfile: deploy/callwise/Dockerfile.buyer
+    image: callwise-buyer:latest
+    container_name: callwise-buyer
+    restart: unless-stopped
+    env_file: ./buyer.env
+    environment:
+      CALLWISE_BUYER_STATE_DIR: /data/buyer
+      CALLWISE_MARKET_STATE: /market/state.json   # the market's state, read-only, for the callwise-ledger topic id
+      CALLWISE_API: http://market:8790            # used only if ENS has no agent-endpoint[x402]
+    volumes:
+      - ./buyer-data:/data
+      - ./data:/market:ro
+    depends_on: [market]
+    mem_limit: 384m
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "2" }
