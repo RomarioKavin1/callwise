@@ -3,7 +3,7 @@
 import { AgentMode, HederaAgentAPI, type Context } from "@hashgraph/hedera-agent-kit";
 import { Client, PrivateKey } from "@hiero-ledger/sdk";
 import { CFG, TESTNET, lz, type Account } from "./config.ts";
-import { SWAP_TOOL, SwapCapPolicy, rejectPolicy, type SwapSide } from "./policy.ts";
+import { SWAP_TOOL, SwapCapPolicy, rejectPolicy, type SwapNormalised, type SwapSide } from "./policy.ts";
 import { CallwiseSwapTool } from "./swapTool.ts";
 
 /** Size of the trade: cap * implied confidence, rounded down to 0.01 HBAR, never above the cap. */
@@ -28,12 +28,13 @@ export function makeTrader(acct: Account) {
     const amountHbar = swapSize(confidence);
     const side = sideFor(up);
     if (amountHbar <= 0) return { side, amountHbar, status: "SKIPPED", reason: "zero size" };
+    tool.last = null;
     const r = await run(SWAP_TOOL, { side, amountHbar, slippageBps: CFG.slippageBps });
     const raw = r.raw ?? {};
     const ok = raw.status === "SUCCESS";
     return {
       side,
-      amountHbar,
+      amountHbar: (tool.last as SwapNormalised | null)?.amountHbar !== undefined ? Math.round((tool.last as unknown as SwapNormalised).amountHbar * 1e4) / 1e4 : amountHbar,
       status: ok ? "SUCCESS" : "FAILED",
       tx: raw.transactionId ?? null,
       approveTx: tool.approveTx,

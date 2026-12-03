@@ -49,6 +49,8 @@ export class CallwiseSwapTool extends BaseTransactionTool {
   submitted = 0;
   approveTx: string | null = null;
   associateTx: string | null = null;
+  /** The last normalised trade (actual size, after inventory limits). */
+  last: SwapNormalised | null = null;
 
   constructor(private readonly selfEvm: string) {
     super();
@@ -69,12 +71,13 @@ export class CallwiseSwapTool extends BaseTransactionTool {
     const want = await amountsOut(BigInt(Math.round(x.amountHbar * 1e8)), [W, U]);
     const bal = await usdcBalance(this.selfEvm);
     const amountIn = want < bal ? want : bal;
-    if (amountIn <= 0n) throw new Error("no USDC inventory to buy HBAR with");
+    if (amountIn <= 0n || amountIn * 10n < want) throw new Error(`USDC inventory too small to buy HBAR (${bal} of ${want} base units)`);
     const hbarOut = await amountsOut(amountIn, [U, W]);
     return { ...base, side: "buy_hbar", amountIn, amountHbar: Number(hbarOut) / 1e8, path: [U, W], minOut: (hbarOut * (10_000n - slip)) / 10_000n };
   }
 
   async coreAction(n: SwapNormalised, _context: Context, _client: Client) {
+    this.last = n;
     const data =
       n.side === "sell_hbar"
         ? ROUTER.encodeFunctionData("swapExactETHForTokens", [n.minOut, n.path, n.recipientEvm, n.deadline])
