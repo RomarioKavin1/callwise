@@ -78,7 +78,9 @@ describe("Books", () => {
     expect(verifyChain(store.state.ledger.map((r) => r.json)).ok).toBe(true);
     // each HCS submit is a market-paid fee, booked later as one cost line
     expect(store.state.fees).toHaveLength(3);
-    const line = await books.bookFees(async () => ({ fee: 1000n, consensus: "1.1" }), 0);
+    // HCS-only fees wait for the hourly batch (a fee line is itself an HCS message: no trickle)
+    expect(await books.bookFees(async () => ({ fee: 1000n, consensus: "1.1" }), { minAgeS: 0 })).toBeNull();
+    const line = await books.bookFees(async () => ({ fee: 1000n, consensus: "1.1" }), { minAgeS: 0, force: true });
     expect(line?.amountTinybar).toBe("3000");
     expect(line?.outside).toBe(true);
     expect(store.state.fees).toHaveLength(0);

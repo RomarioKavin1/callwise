@@ -1,0 +1,36 @@
+# Everything for Callwise on this host lives in this folder (~/callwise).
+# Remove it completely: docker compose down --rmi all && cd ~ && rm -rf ~/callwise
+name: callwise
+services:
+  market:
+    build:
+      context: ./app
+      dockerfile: deploy/callwise/Dockerfile
+    image: callwise-market:latest
+    container_name: callwise-market
+    restart: unless-stopped
+    env_file: ./.env
+    environment:
+      CALLWISE_DATA_DIR: /data
+      CALLWISE_PORT: "8790"
+    volumes:
+      - ./data:/data
+    expose:
+      - "8790"          # internal to this compose network only; no host port is published
+    mem_limit: 512m
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  # Cloudflare quick tunnel (outbound only) for the public API. Get the URL with:
+  #   docker compose logs tunnel | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1
+  tunnel:
+    image: cloudflare/cloudflared:2026.10.7
+    container_name: callwise-tunnel
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --url http://market:8790
+    depends_on: [market]
+    mem_limit: 128m
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "2" }

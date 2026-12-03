@@ -134,6 +134,11 @@ export class CallwiseAgent {
         buyers: [],
         hcs: {},
       };
+      const houseName = SELLER_NAMES.find((n) => this.sellers[n].agent.evm === cc.seller);
+      if (houseName && !r.sellerName) r.sellerName = houseName;
+      if (cc.outcome !== "open" && !r.settled) {
+        Object.assign(r, { settled: true, outcome: cc.outcome, endPrice: cc.endPrice.toString(), endRound: cc.endRound.toString(), revealed: cc.revealed, up: cc.revealed ? cc.up : r.up, settledAt: now() });
+      }
       if (pend) {
         Object.assign(r, { sellerName: pend.sellerName, up: pend.up, salt: pend.salt, why: pend.why, postTx: pend.tx, demo: pend.demo });
         st.pending = st.pending.filter((p) => p !== pend);
@@ -160,7 +165,7 @@ export class CallwiseAgent {
     for (let i = this.store.state.syncedCallCount; i < count; i++) {
       const cc = await escrow.getCall(BigInt(i));
       const known = this.store.state.calls[String(i)];
-      if (!known || !known.listingBooked || !known.hcs.post) await this.adopt(cc);
+      if (!known || !known.listingBooked || !known.hcs.post || !known.sellerName || (!known.settled && cc.outcome !== "open")) await this.adopt(cc);
       this.store.update((st) => (st.syncedCallCount = i + 1));
     }
     // A pending post older than 10 min with no matching call never landed: drop it.

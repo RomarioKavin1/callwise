@@ -4,6 +4,9 @@ import { buildLine, pnl, type LedgerInput, type LedgerLine } from "./ledger.ts";
 import type { FeeItem, Store } from "./store.ts";
 import { DEMO, log } from "./config.ts";
 
+/** HCS-only message fees are booked at most this often (s). */
+export const FEE_BATCH_S = Number(process.env.CALLWISE_FEE_BATCH_S || 3600);
+
 export type Submitter = { submit(topicId: string, message: string): Promise<{ seq: number; txId: string }> };
 export type FeeLookup = (item: FeeItem) => Promise<{ fee: bigint; consensus: string } | null>;
 
@@ -84,10 +87,13 @@ export class Books {
    * Book the network fees of tracked transactions as one cost line per batch (fees are read from the mirror
    * node). Unresolved items stay queued; after 40 failed lookups an item is dropped and logged.
    */
-  async bookFees(lookup: FeeLookup, minAgeS = 8): Promise<LedgerLine | null> {
+  async bookFees(lookup: FeeLookup, opts: { minAgeS?: number; batchS?: number; force?: boolean } = {}): Promise<LedgerLine | null> {
+    const { minAgeS = 8, batchS = FEE_BATCH_S, force = false } = opts;
     const now = Math.floor(Date.now() / 1000);
     const items = this.store.state.fees.filter((f) => now - f.at >= minAgeS);
     if (!items.length) return null;
+    // HCS-only batches wait (each fee line is itself an HCS message, so booking them eagerly would trickle forever).
+    if (!force && items.every((f) => f.what === "hcs") && items.every((f) => now - f.at < batchS)) return null;
     let total = 0n;
     const done = new Set<FeeItem>();
     const counts: Record<string, number> = {};
