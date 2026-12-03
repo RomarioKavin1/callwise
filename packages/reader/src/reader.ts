@@ -17,7 +17,11 @@ export type ReadOptions = {
   model?: ReaderModel;
   client?: ReaderClient;
   effort?: "low" | "medium" | "high";
+  /** Model to retry once on a refusal. Default: Haiku → Sonnet 5.5; `null` disables. */
+  refusalFallback?: ReaderModel | null;
 };
+
+const REFUSAL_FALLBACK: Partial<Record<string, ReaderModel>> = { "claude-haiku-5-5": "claude-sonnet-5-5" };
 
 export type ReadResult = {
   /** Exactly `@hearsay/guard` Evidence. Empty on any failure: no evidence means no tilt. */
@@ -28,7 +32,10 @@ export type ReadResult = {
   raw: string;
   /** sha256 of `raw`, for the HCS record. */
   rawSha256: string;
+  /** Model that produced `raw`. */
   model: string;
+  /** Set when the first model refused and `model` is the fallback. */
+  fallbackFrom?: string;
   ok: boolean;
   error?: string;
 };
@@ -59,19 +66,38 @@ export async function read(text: string, opts: ReadOptions): Promise<ReadResult>
 
   if (text.length > MAX_INPUT_CHARS) return fail(`input too long (${text.length} chars > ${MAX_INPUT_CHARS})`);
 
-  let msg: Anthropic.Message;
-  try {
-    msg = await (opts.client ?? getClient()).messages.create({
-      model,
+  const client = opts.client ?? getClient();
+  const call = (m: string) =>
+    client.messages.create({
+      model: m,
       max_tokens: 4096,
       system: READER_SYSTEM,
       messages: [{ role: "user", content: wrapTestimony(text, opts.source) }],
       output_config: { format: { type: "json_schema", schema: READER_JSON_SCHEMA as unknown as Record<string, unknown> }, effort: opts.effort ?? "medium" },
     });
+
+  let msg: Anthropic.Message;
+  let servedBy: string = model;
+  try {
+    msg = await call(model);
+    // Haiku has no server-side fallback, and its safety classifier sometimes declines benign
+    // encoded payloads (seen: base64 → "bio"). Retry once on the next model; if that refuses too,
+    // we fail closed below.
+    const fb = opts.refusalFallback ?? REFUSAL_FALLBACK[model];
+    if (msg.stop_reason === "refusal" && fb && fb !== model) {
+      servedBy = fb;
+      msg = await call(fb);
+    }
   } catch (e) {
     const err = e instanceof Anthropic.APIError ? `api ${e.status ?? "?"}: ${e.message}` : `request failed: ${(e as Error)?.message ?? String(e)}`;
-    return fail(err.slice(0, 300));
+    return { ...fail(err.slice(0, 300)), model: servedBy };
   }
+  const result = finish(msg, opts.source, servedBy);
+  return servedBy !== model ? { ...result, fallbackFrom: model } : result;
+}
+
+function finish(msg: Anthropic.Message, source: string, model: string): ReadResult {
+  const fail = (error: string, raw = ""): ReadResult => ({ evidence: [], items: [], raw, rawSha256: sha256Hex(raw), model, ok: false, error });
 
   const raw = msg.content
     .filter((b): b is Anthropic.TextBlock => b.type === "text")
@@ -91,6 +117,6 @@ export async function read(text: string, opts: ReadOptions): Promise<ReadResult>
   const parsed = ReaderOutputSchema.safeParse(json);
   if (!parsed.success) return fail(`schema: ${parsed.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ")}`.slice(0, 300), raw);
 
-  const items = toItems(parsed.data, opts.source);
+  const items = toItems(parsed.data, source);
   return { evidence: toEvidence(items), items, raw, rawSha256: sha256Hex(raw), model, ok: true };
 }

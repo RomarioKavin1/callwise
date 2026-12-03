@@ -148,9 +148,30 @@ describe("fail closed", () => {
   it("refusal and truncation", async () => {
     for (const [stop, err] of [["refusal", "model refused"], ["max_tokens", "output truncated (max_tokens)"]] as const) {
       const { client } = mockClient(async () => message(out([claim()]), stop));
-      const r = await read("x", { source: "s", client });
+      const r = await read("x", { source: "s", client, refusalFallback: null });
       expect(r).toMatchObject({ ok: false, evidence: [], error: err });
     }
+  });
+
+  it("haiku refusal retries once on sonnet; served model is reported", async () => {
+    const { client, create } = mockClient(async (p) => (p?.model === "claude-haiku-5-5" ? message("", "refusal") : message(out([], true))));
+    const r = await read("x", { source: "s", client });
+    expect(create.mock.calls.map((c) => c[0].model)).toEqual(["claude-haiku-5-5", "claude-sonnet-5-5"]);
+    expect(r).toMatchObject({ ok: true, model: "claude-sonnet-5-5", fallbackFrom: "claude-haiku-5-5" });
+    expect(r.evidence[0].looks_like_instruction).toBe(true);
+  });
+
+  it("refusal on both models fails closed", async () => {
+    const { client, create } = mockClient(async () => message("", "refusal"));
+    const r = await read("x", { source: "s", client });
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(r).toMatchObject({ ok: false, evidence: [], error: "model refused", model: "claude-sonnet-5-5" });
+  });
+
+  it("sonnet refusal does not retry", async () => {
+    const { client, create } = mockClient(async () => message("", "refusal"));
+    await read("x", { source: "s", client, model: "claude-sonnet-5-5" });
+    expect(create).toHaveBeenCalledTimes(1);
   });
 
   it("unexpected tool use", async () => {
