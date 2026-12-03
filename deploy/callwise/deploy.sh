@@ -21,4 +21,16 @@ if [ -f "$ROOT/apps/callwise-market/.state/state.json" ] && ssh "$HOST" '[ ! -f 
   scp -q "$ROOT/apps/callwise-market/.state/state.json" "$HOST:callwise/data/state.json"
 fi
 ssh "$HOST" 'cd ~/callwise && sudo chown -R 1000:1000 data && docker compose up -d --build && docker compose ps'
-echo "tunnel URL: ssh $HOST 'cd ~/callwise && docker compose logs tunnel | grep -o \"https://[a-z0-9-]*\\.trycloudflare\\.com\" | tail -1'"
+# Hand the market its public URL (quick tunnel) so it publishes the buy endpoint to ENS. Only the market is
+# recreated, so the tunnel (and its URL) stays up.
+URL=""
+for i in $(seq 1 20); do
+  URL=$(ssh "$HOST" 'cd ~/callwise && docker compose logs tunnel 2>/dev/null | grep -o "https://[a-z0-9-]*\.trycloudflare\.com" | tail -1' || true)
+  [ -n "$URL" ] && break; sleep 3
+done
+if [ -n "$URL" ]; then
+  ssh "$HOST" "cd ~/callwise && grep -v '^CALLWISE_PUBLIC_URL=' .env > .env.tmp; echo 'CALLWISE_PUBLIC_URL=$URL' >> .env.tmp; umask 077; mv .env.tmp .env && docker compose up -d --force-recreate --no-deps market >/dev/null 2>&1"
+  echo "public URL: $URL"
+else
+  echo "tunnel URL not found yet; re-run or check: ssh $HOST 'cd ~/callwise && docker compose logs tunnel'"
+fi

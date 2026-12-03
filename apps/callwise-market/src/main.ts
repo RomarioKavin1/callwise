@@ -3,11 +3,38 @@ import { DATA_DIR, DEMO, HORIZON_S, TICK_S, log } from "./config.ts";
 import { CallwiseAgent } from "./agent.ts";
 import { startApi } from "./api.ts";
 import { Store } from "./store.ts";
+import { readCallwise, writeMarketRecords, writeSellerRecords } from "./ens.ts";
 
 const store = new Store(DATA_DIR);
 const agent = new CallwiseAgent(store);
 log(`callwise-market ${agent.market.id}${DEMO ? ` DEMO horizon ${HORIZON_S}s` : ""}; contract ${agent.escrow()?.contractId ?? "not deployed yet"}`);
 const server = startApi(agent);
+void publishEndpoints();
+
+/**
+ * Publish this market's public buy endpoint to ENS (market + every seller name), so buyers discover it by
+ * resolving ENS alone. Writes only when the record differs (the quick-tunnel URL changes on redeploy).
+ */
+async function publishEndpoints() {
+  const base = process.env.CALLWISE_PUBLIC_URL?.replace(/\/$/, "");
+  if (!base) return log("ens: CALLWISE_PUBLIC_URL unset, endpoints not published");
+  const x402 = `${base}/calls/{id}/buy`;
+  try {
+    const cw = await readCallwise();
+    if (!cw) return log("ens: not configured, endpoints not published");
+    if (cw.market?.x402 !== x402) {
+      const w = await writeMarketRecords({ "agent-endpoint[x402]": x402, "callwise.payTo": `hedera:testnet:${agent.market.id}` });
+      log(`ens: market endpoint -> ${x402} (${w?.hash ?? "skipped"})`);
+    }
+    for (const s of cw.sellers ?? []) {
+      if (s.x402 === x402) continue;
+      const w = await writeSellerRecords(s.label, { "agent-endpoint[x402]": x402 });
+      log(`ens: ${s.name} endpoint -> ${x402} (${w?.hash ?? "skipped"})`);
+    }
+  } catch (e) {
+    log(`ens: publishing endpoints failed: ${e instanceof Error ? e.message.slice(0, 160) : String(e)}`);
+  }
+}
 
 let stopping = false;
 async function loop() {

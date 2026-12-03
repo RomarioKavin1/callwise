@@ -53,6 +53,14 @@ export async function writeMarketRecords(record: Record<string, string>): Promis
   return { name: w.name, hash: w.hash };
 }
 
+/** Stats-role keys on a seller's name (e.g. its x402 endpoint), written with the market key. */
+export async function writeSellerRecords(label: string, record: Record<string, string>): Promise<{ name: string; hash: string } | null> {
+  const m = await load();
+  if (!m) return null;
+  const w = await m.writeStats(label, record);
+  return { name: w.name, hash: w.hash };
+}
+
 let cache: { at: number; v: any } | null = null;
 /** Live read via the Universal Resolver, cached 60 s. */
 export async function readCallwise(): Promise<any | null> {
