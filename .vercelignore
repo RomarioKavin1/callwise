@@ -1,0 +1,22 @@
+# Allowlist: upload only what apps/web needs to build. Never upload .env, keys or worker state.
+/*
+!/package.json
+!/pnpm-lock.yaml
+!/pnpm-workspace.yaml
+!/tsconfig.base.json
+!/.nvmrc
+!/apps
+!/packages
+/apps/*
+!/apps/web
+/apps/web/.env*
+/apps/web/.next
+/apps/web/node_modules
+/apps/web/.impeccable
+/apps/web/tsconfig.tsbuildinfo
+!/apps/worker
+/apps/worker/*
+!/apps/worker/package.json
+/packages/*/*
+!/packages/*/package.json
+!/packages/reader/eval-results.json

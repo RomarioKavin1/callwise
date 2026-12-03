@@ -1,0 +1,163 @@
+"use client";
+import { useEffect, useState, type FormEvent } from "react";
+import { API, etherscanTx } from "@/lib/config";
+import { fmtClock, useCountdown, useStatus } from "@/lib/status";
+import { Ext } from "./bits";
+
+type Sent = { label: string; fullName: string; guest: string; hash: string; expiry: number; etherscan?: string };
+type Phase =
+  | { k: "idle" }
+  | { k: "sending" }
+  | { k: "sent"; b: Sent }
+  | { k: "paused"; b: Sent }
+  | { k: "expired"; b: Sent }
+  | { k: "failed"; b: Sent; why: string }
+  | { k: "refused"; why: string; waitS: number | null; at: number };
+
+const ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
+
+function refusal(code: number, body: Record<string, unknown>): { why: string; waitS: number | null } {
+  const n = (x: unknown) => (typeof x === "number" ? x : null);
+  const err = typeof body.error === "string" ? body.error : "";
+  if (code === 429) return { why: "One brake per minute from the same address. Try again in", waitS: n(body.retryInS) };
+  if (code === 409 && err === "already paused") return { why: "The agent is already paused. It resumes in", waitS: n(body.pausedLeftS) };
+  if (code === 409 && err === "cooldown") return { why: "A brake was honoured recently. The next one is accepted in", waitS: n(body.cooldownLeftS) };
+  if (code === 409) return { why: "Someone else's brake is being registered on Sepolia right now. Try again in a moment.", waitS: null };
+  if (code === 503) return { why: "Brakes are not configured on this worker.", waitS: null };
+  if (code === 400) return { why: "The request was malformed.", waitS: null };
+  return { why: "Registering the brake on Sepolia failed. Nothing was paused; you can try again.", waitS: null };
+}
+
+export function Brake() {
+  const { status, receivedAt, refresh } = useStatus();
+  const [guest, setGuest] = useState("");
+  const [phase, setPhase] = useState<Phase>({ k: "idle" });
+  const pausedLeft = useCountdown(status?.pausedLeftS ?? 0, receivedAt);
+  const cooldownLeft = useCountdown(status?.cooldownLeftS ?? 0, receivedAt);
+  const refusedLeft = useCountdown(phase.k === "refused" ? (phase.waitS ?? 0) : 0, phase.k === "refused" ? phase.at : 0);
+
+  // Follow our brake through /status: queued -> honoured (paused by our label) -> expired.
+  useEffect(() => {
+    if (!status) return;
+    const t = setTimeout(() => {
+      setPhase((p) => {
+        if (p.k === "sent") {
+          if (status.paused && status.pausedBy === p.b.label) return { k: "paused", b: p.b };
+          if (status.inflight?.label === p.b.label && status.inflight.status === "failed") return { k: "failed", b: p.b, why: status.inflight.error ?? "the Sepolia transaction failed" };
+        }
+        if (p.k === "paused" && !status.paused) return { k: "expired", b: p.b };
+        return p;
+      });
+    }, 0);
+    return () => clearTimeout(t);
+  }, [status]);
+
+  const guestOk = guest.trim() === "" || ADDR_RE.test(guest.trim());
+  const busy = phase.k === "sending" || phase.k === "sent" || phase.k === "paused";
+
+  async function pull(e: FormEvent) {
+    e.preventDefault();
+    if (!guestOk || busy || !API) return;
+    setPhase({ k: "sending" });
+    try {
+      const res = await fetch(`${API}/brake`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(guest.trim() ? { guest: guest.trim() } : {}),
+      });
+      const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      if (res.status === 202) {
+        setPhase({ k: "sent", b: body as unknown as Sent });
+        refresh();
+      } else {
+        const r = refusal(res.status, body);
+        setPhase({ k: "refused", why: r.why, waitS: r.waitS, at: Date.now() });
+      }
+    } catch {
+      setPhase({ k: "refused", why: "Could not reach the agent's API. Check your connection and try again.", waitS: null, at: Date.now() });
+    }
+  }
+
+  const sent = phase.k === "sent" || phase.k === "paused" || phase.k === "expired" || phase.k === "failed" ? phase.b : null;
+  const queued = phase.k === "sent" && status?.inflight?.label === phase.b.label && status.inflight.status === "queued";
+  const blocker = !busy && status ? (status.paused ? `Agent paused by ${status.pausedBy ?? "a brake"} · resumes in ${fmtClock(pausedLeft)}` : cooldownLeft > 0 ? `Cooldown · next brake accepted in ${fmtClock(cooldownLeft)}` : null) : null;
+
+  return (
+    <section id="brake" className="brake" aria-labelledby="brake-title">
+      <div className="brake-copy">
+        <h2 id="brake-title">Take the brake</h2>
+        <p className="brake-line">A brake is a 2-minute ENS subname. It can only pause the agent — never steer it.</p>
+        <p className="brake-detail">
+          The worker registers <code>&lt;label&gt;.brake.{status?.ens ?? "…"}</code> to you on Sepolia. On its next cycle the agent checks the subname on ENS itself and pauses for the time left on it. It
+          cannot move the band, trade, or extend itself.
+        </p>
+      </div>
+
+      <form className="brake-form" onSubmit={pull} noValidate>
+        <label className="field">
+          <span className="field-k">Your address (optional)</span>
+          <input
+            type="text"
+            inputMode="text"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="0x… or leave empty for a fresh one"
+            value={guest}
+            onChange={(e) => setGuest(e.target.value)}
+            aria-invalid={!guestOk}
+            aria-describedby="guest-help"
+          />
+          <span id="guest-help" className={`field-help ${guestOk ? "" : "is-bad"}`}>
+            {guestOk ? "The subname is owned by this address. No wallet or signature needed." : "That is not a 0x address (40 hex characters)."}
+          </span>
+        </label>
+        <button type="submit" className="brake-handle" disabled={busy || !guestOk || !API || !!blocker}>
+          <span className="brake-grip" aria-hidden="true" />
+          <span className="brake-handle-text">{phase.k === "sending" ? "Registering on Sepolia…" : "Take the brake"}</span>
+        </button>
+        {blocker && <p className="brake-blocker">{blocker}</p>}
+      </form>
+
+      <ol className="brake-rail" aria-live="polite">
+        <li className={`rail-step ${sent ? "is-done" : phase.k === "sending" ? "is-now" : ""}`}>
+          <span className="rail-k">Brake sent</span>
+          {sent ? (
+            <span className="rail-v">
+              <code>{sent.label}</code> · <Ext href={sent.etherscan ?? etherscanTx(sent.hash)}>Sepolia tx</Ext>
+            </span>
+          ) : (
+            <span className="rail-v rail-v--quiet">The subname registration is broadcast</span>
+          )}
+        </li>
+        <li className={`rail-step ${phase.k === "paused" || phase.k === "expired" ? "is-done" : phase.k === "sent" ? "is-now" : ""}`}>
+          <span className="rail-k">Confirmed, agent paused</span>
+          {phase.k === "paused" ? (
+            <span className="rail-v">
+              <strong className="countdown">{fmtClock(pausedLeft)}</strong> left
+            </span>
+          ) : phase.k === "sent" ? (
+            <span className="rail-v rail-v--quiet">{queued ? "Tx confirmed · the agent is verifying it on ENS" : "Waiting for the Sepolia tx to confirm"}</span>
+          ) : (
+            <span className="rail-v rail-v--quiet">The agent verifies the subname and pauses</span>
+          )}
+        </li>
+        <li className={`rail-step ${phase.k === "expired" ? "is-done" : ""}`}>
+          <span className="rail-k">Expired, agent resumed</span>
+          <span className="rail-v rail-v--quiet">{phase.k === "expired" ? "The brake ran out. A 10-minute cooldown follows." : "The subname expires on its own"}</span>
+        </li>
+      </ol>
+
+      {phase.k === "refused" && (
+        <p className="brake-msg" role="alert">
+          {phase.why}
+          {phase.waitS !== null && <> {fmtClock(refusedLeft)}.</>}
+        </p>
+      )}
+      {phase.k === "failed" && (
+        <p className="brake-msg" role="alert">
+          The brake transaction failed on Sepolia ({phase.why}). The agent was not paused.
+        </p>
+      )}
+    </section>
+  );
+}

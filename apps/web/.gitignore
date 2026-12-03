@@ -1,0 +1,8 @@
+tsconfig.tsbuildinfo
+.vercel
+.env*.local
+.impeccable/review/
+.impeccable/mocks/
+.impeccable/questions/
+next-env.d.ts
+.impeccable/hook.cache.json
