@@ -15,3 +15,9 @@ No code from those spikes is in this repo. Their findings (contract ids, gotchas
 ## Files and parts that were AI-assisted
 | Path | What AI did | What I did |
 |---|---|---|
+| `packages/hearsay-guard/src/decider.ts` | Wrote the deterministic decider (band trigger, staleness/deviation holds, evidence tilt capped at ±3 pp that moves only the target, 5 HBAR cap, minOut) | Set the rules and thresholds; reviewed |
+| `packages/hearsay-guard/src/policy.ts` | Wrote `RouterCapPolicy` (Agent Kit `AbstractPolicy`) and the `RejectToolPolicy` builder for the 12 transfer/approve/airdrop tools | Specified the four checks and the tool list; reviewed |
+| `packages/hearsay-guard/src/record.ts` | Wrote the hash-chained, ≤1024-byte HCS decision record | Specified the fields; reviewed |
+| `packages/hearsay-guard/test/*.test.ts` | Wrote 24 vitest tests (decider, policy, record size/chain) | Specified the cases |
+| `apps/worker/src/swapTool.ts` | Wrote the `saucerswap_swap_hbar_for_token_tool` kit tool (`BaseTransactionTool`, eth_call pre-flight, ContractExecuteTransaction) | Supplied testnet ids and gotchas from pre-event research; reviewed |
+| `apps/worker/src/{config,hedera,prices,agent,band,hcs,runCycle,cycle,gate1}.ts` | Wrote the testnet client, mirror polling, Chainlink/SaucerSwap price reads, `BandSource`, HCS topic/record I/O, the E2E-1 cycle and the Gate 1 script | Defined Gate 1 and E2E-1; ran them on testnet and checked the HashScan results |
