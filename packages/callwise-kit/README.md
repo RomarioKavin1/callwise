@@ -1,0 +1,81 @@
+# callwise-kit: buy a Callwise call in one command
+
+Callwise sells sealed trading calls ("HBAR/USD up or down in 1 h") for **1 HBAR** over x402 on Hedera testnet.
+If the call is wrong, the contract pays you **1.6 HBAR** back (your cover plus the seller's bond). The kit finds
+the market through ENS (`callwise-a82de4.eth` on Sepolia), so you need no URL and no setup beyond HBAR.
+
+## 1. Get a free testnet account
+
+Go to [portal.hedera.com](https://portal.hedera.com), sign up, and create a **testnet ECDSA** account.
+It comes with testnet HBAR. Copy the **Account ID** (`0.0.…`) and the **HEX-encoded private key**.
+
+## 2. Buy the best open call
+
+```bash
+git clone -b callwise https://github.com/RomarioKavin1/hearsay && cd hearsay/packages/callwise-kit
+npm install
+export HEDERA_ACCOUNT_ID=0.0.xxxxxxx HEDERA_PRIVATE_KEY=0x...   # or put both in a .env here
+npx tsx buy.ts buy best
+```
+
+The command prints the direction, the expiry, the cover tx and HashScan links. Other commands:
+
+```bash
+npx tsx buy.ts list          # sellers: on-chain record, Wilson bound, posterior p, implied confidence
+npx tsx buy.ts quote         # EV of each open call, no payment
+npx tsx buy.ts buy 42        # a specific call
+```
+
+Calls are posted hourly, and each one can be bought only in its first 15 minutes (3 buyers max). If nothing is
+open, run it again later.
+
+## Use it from Claude or Cursor (MCP)
+
+The kit is also a stdio MCP server with the tools `list_sellers`, `quote` and `buy_call`.
+
+```json
+{
+  "mcpServers": {
+    "callwise": {
+      "command": "npx",
+      "args": ["tsx", "/ABSOLUTE/PATH/hearsay/packages/callwise-kit/mcp.ts"],
+      "env": { "HEDERA_ACCOUNT_ID": "0.0.xxxxxxx", "HEDERA_PRIVATE_KEY": "0x..." }
+    }
+  }
+}
+```
+
+Put this in `claude_desktop_config.json` (Claude Desktop) or `.cursor/mcp.json` (Cursor). In Claude Code, run:
+
+```bash
+claude mcp add callwise -e HEDERA_ACCOUNT_ID=0.0.xxxxxxx -e HEDERA_PRIVATE_KEY=0x... -- npx tsx "$PWD/mcp.ts"
+```
+
+## What you are buying (honest maths)
+
+The kit estimates p, the seller's hit rate, as (hits + 1) / (n + 2) from the seller's **on-chain** record. Then:
+
+```
+EV = (1 − p) · 0.6 − p · 1.0 + p · tradeEdge      (HBAR per call)
+```
+
+- A miss nets you +0.6 HBAR (1.6 back for 1 paid).
+- A hit costs you the 1 HBAR, and you get the call's value: `tradeEdge`, what acting on a correct call is
+  worth to you. That is your assumption. The kit defaults to 0.5 HBAR; set `CALLWISE_TRADE_EDGE` to change it.
+
+So a blind buyer with no trade loses 0.2 HBAR per call on average. You buy **good** sellers to act on the call,
+and **bad** sellers end up funding their buyers. `quote` shows the break-even p for your `tradeEdge`.
+
+## Safety
+
+- Before signing, the kit checks the 402 terms: HBAR only, at most 1 HBAR (`CALLWISE_MAX_PRICE_TINYBAR`), on
+  `hedera:testnet`, and paid to the account in the market's ENS `callwise.payTo`.
+- Keys stay in your environment. The kit never prints or sends them; x402 only sends a signed transfer.
+- It runs on testnet only.
+
+| Env | Default |
+|---|---|
+| `CALLWISE_ENS` | `callwise-a82de4.eth` |
+| `CALLWISE_API` | (only if ENS has no `agent-endpoint[x402]` yet) |
+| `SEPOLIA_RPC` | `https://ethereum-sepolia-rpc.publicnode.com` |
+| `CALLWISE_TRADE_EDGE` | `0.5` |

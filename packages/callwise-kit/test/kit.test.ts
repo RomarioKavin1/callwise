@@ -1,0 +1,67 @@
+import { describe, expect, it } from "vitest";
+import { apiBaseFrom } from "../src/ens.ts";
+import { breakEvenP, buyerEV, posteriorP, wilsonLower } from "../src/ev.ts";
+import { rankCalls, type ApiCall } from "../src/market.ts";
+import { checkTerms, parseKey } from "../src/buy.ts";
+
+describe("ev", () => {
+  it("matches the spec formula", () => {
+    // EV = (1-p)*0.6 - p*1.0 + p*tradeEdge
+    expect(buyerEV(0.5, 0)).toBeCloseTo(-0.2, 10); // blind buyer loses 0.2
+    expect(buyerEV(0.5, 0.5)).toBeCloseTo(0.05, 10);
+    expect(buyerEV(0, 0)).toBeCloseTo(0.6, 10);
+    expect(buyerEV(1, 0)).toBeCloseTo(-1, 10);
+  });
+  it("Beta(1,1) posterior", () => {
+    expect(posteriorP(0, 0)).toBe(0.5);
+    expect(posteriorP(3, 1)).toBeCloseTo(4 / 6);
+  });
+  it("break-even p", () => {
+    expect(buyerEV(breakEvenP(0.5), 0.5)).toBeCloseTo(0, 10);
+    expect(breakEvenP(0)).toBeCloseTo(0.375);
+  });
+  it("wilson", () => {
+    expect(wilsonLower(0, 0)).toBe(0);
+    expect(wilsonLower(8, 10)).toBeCloseTo(0.4902, 3);
+  });
+});
+
+describe("ranking", () => {
+  const now = 1_000_000;
+  const call = (id: string, seller: string, extra: Partial<ApiCall> = {}): ApiCall => ({
+    id, seller, sellerEvm: "0x", sellerEns: null, status: "open", expiry: now + 3600, buyDeadline: now + 600,
+    priceHbar: 1, coverHbar: 0.8, bondHbar: 0.8, buyers: 0, maxBuyers: 3, ...extra,
+  });
+  it("prefers the higher EV and drops unbuyable calls", () => {
+    const r = rankCalls(
+      [call("1", "good"), call("2", "bad"), call("3", "bad", { buyers: 3 }), call("4", "bad", { buyDeadline: now + 10 }), call("5", "bad", { status: "closed" })],
+      [{ label: "good", hits: 9, misses: 1 }, { label: "bad", hits: 1, misses: 9 }],
+      0.5,
+      now,
+    );
+    expect(r.map((q) => q.callId)).toEqual(["2", "1"]);
+    expect(r[0].ev).toBeGreaterThan(0);
+    expect(r[0].confidence).toBe(0.5);
+  });
+});
+
+describe("endpoint and terms", () => {
+  it("normalises agent-endpoint[x402]", () => {
+    expect(apiBaseFrom("https://m.example/calls/:id/buy")).toBe("https://m.example");
+    expect(apiBaseFrom("http://h:8790/")).toBe("http://h:8790");
+    expect(apiBaseFrom("")).toBeNull();
+  });
+  const m = { api: "x", source: "ens" as const, ens: { payTo: "0.0.11720116" } as never };
+  const t = { payTo: "0.0.11720116", amountTinybar: 100_000_000n, asset: "0.0.0", network: "hedera:testnet" };
+  it("accepts the market's terms and rejects anything else", () => {
+    expect(checkTerms(t, m)).toBeNull();
+    expect(checkTerms({ ...t, payTo: "0.0.666" }, m)).toMatch(/payTo/);
+    expect(checkTerms({ ...t, amountTinybar: 100_000_001n }, m)).toMatch(/cap/);
+    expect(checkTerms({ ...t, asset: "0.0.5449" }, m)).toMatch(/HBAR/);
+    expect(checkTerms({ ...t, network: "hedera:mainnet" }, m)).toMatch(/network/);
+  });
+  it("parses hex ECDSA keys with or without 0x", () => {
+    const hex = "a".repeat(64);
+    expect(parseKey(hex).toStringRaw()).toBe(parseKey("0x" + hex).toStringRaw());
+  });
+});

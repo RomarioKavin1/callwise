@@ -1,0 +1,34 @@
+{
+  "name": "callwise-kit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Buy a bonded Callwise trading call over x402 (Hedera testnet) from one command or an MCP client.",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "list": "tsx buy.ts list",
+    "buy": "tsx buy.ts buy",
+    "mcp": "tsx mcp.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@hiero-ledger/sdk": "^2.91.0",
+    "@modelcontextprotocol/sdk": "^1.24.0",
+    "@x402/core": "^2.33.0",
+    "@x402/fetch": "^2.33.0",
+    "@x402/hedera": "^2.33.0",
+    "dotenv": "^18.0.10",
+    "ethers": "^6.17.0",
+    "tsx": "^4.23.15",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
