@@ -1,17 +1,32 @@
-// The settlement feed: one receipt per settled call, stamped PAID (lime) or REFUNDED (pink).
-// Live rows link to HashScan; demo rows have no transaction and say so.
-import { hashscan } from "@/lib/config";
+// The settlement feed: one receipt per settled call, stamped HIT (lime), MISS (pink) or VOID (silver).
+// Live rows link to HashScan (settle tx) and Etherscan (the ENS record write); demo rows have no links.
 import { content } from "@/lib/content";
-import type { Settlement, Sourced } from "@/lib/types";
-import { Ext, SourceTag, usd } from "./bits";
+import type { Result, Settlement, Sourced } from "@/lib/types";
+import { Ext, SourceTag } from "./bits";
 import { Deco } from "./Deco";
-import { Pixel } from "./Pixel";
+import { Pixel, type PixelName } from "./Pixel";
 import { Ago } from "./time";
 
 const c = content.receipts;
 
+const STAMP: Record<Result, { label: string; hint: string; icon: PixelName }> = {
+  hit: { label: c.hit, hint: c.hitHint, icon: "check" },
+  miss: { label: c.miss, hint: c.missHint, icon: "refund" },
+  void: { label: c.void, hint: c.voidHint, icon: "scale" },
+};
+
+/** What moved, per call: HIT pays the seller the covers; MISS refunds covers plus bonds; VOID refunds covers. */
+function amount(s: Settlement) {
+  const cover = s.coverHbar * s.buyers;
+  if (!s.buyers) return c.noBuyers;
+  if (s.result === "hit") return c.hitAmt(+cover.toFixed(2));
+  if (s.result === "miss") return c.missAmt(+cover.toFixed(2));
+  return c.voidAmt(+cover.toFixed(2));
+}
+
 export function Receipts({ settlements }: { settlements: Sourced<Settlement[]> }) {
   const rows = [...settlements.data].sort((a, b) => Date.parse(b.settledAt) - Date.parse(a.settledAt)).slice(0, 8);
+  const live = settlements.source === "live";
   return (
     <section className="receipts" id="receipts" aria-labelledby="receipts-title">
       <div className="title-row">
@@ -24,23 +39,34 @@ export function Receipts({ settlements }: { settlements: Sourced<Settlement[]> }
       {rows.length ? (
         <ul className="slips">
           {rows.map((s) => {
-            const paid = s.outcome === "paid";
+            const st = STAMP[s.result] ?? STAMP.void;
             return (
-              <li key={s.id} className={`slip slip--${s.outcome}`}>
-                <span className="slip-stamp" title={paid ? c.paidHint : c.refundedHint}>
+              <li key={s.id} className={`slip slip--${s.result}`}>
+                <span className="slip-stamp" title={st.hint}>
                   <span className="slip-icon" aria-hidden="true">
-                    <Pixel name={paid ? "check" : "refund"} />
+                    <Pixel name={st.icon} />
                   </span>
-                  {paid ? c.paid : c.refunded}
+                 {st.label}
                 </span>
                 <span className="slip-what">
-                  <span className="slip-market">{s.market}</span>
-                  <span className="slip-seller">{s.seller}</span>
+                  <span className="slip-market">
+                    {s.market} #{s.callId}
+                  </span>
+                  <span className="slip-seller">{s.sellerEns ?? s.seller}</span>
                 </span>
-                <span className="slip-amt">{usd(s.amountUsd)}</span>
+                <span className="slip-amt" title={st.hint}>
+                  {amount(s)}
+                </span>
                 <Ago iso={s.settledAt} />
                 <span className="slip-link">
-                  {settlements.source === "live" && s.txId ? <Ext href={hashscan.tx(s.txId)}>{c.view}</Ext> : <span className="quiet">{c.noTx}</span>}
+                  {live ? (
+                    <>
+                      {s.links.settle && <Ext href={s.links.settle}>{c.view}</Ext>}
+                      {s.links.ens && <Ext href={s.links.ens}>{c.ens}</Ext>}
+                    </>
+                  ) : (
+                    <span className="quiet">{c.noTx}</span>
+                  )}
                 </span>
               </li>
             );

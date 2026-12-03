@@ -31,3 +31,5 @@ export function SourceTag({ source }: { source: Source }) {
 export const usd = (x: number) =>
   `$${x.toLocaleString("en-US", { minimumFractionDigits: x < 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
 export const pct = (x: number) => `${Math.round(x * 100)}%`;
+/** HBAR amount, trimmed: 1.6 ℏ, 0.0502 ℏ. */
+export const hbar = (x: number) => `${x < 0 ? "−" : ""}${Number(Math.abs(x).toFixed(x !== 0 && Math.abs(x) < 0.1 ? 4 : 2))} ℏ`;

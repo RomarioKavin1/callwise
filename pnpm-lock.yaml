@@ -87,6 +87,9 @@ importers:
 
   apps/callwise-web:
     dependencies:
+      ethers:
+        specifier: ^6.17.0
+        version: 6.17.0
       next:
         specifier: 16.5.0
         version: 16.5.0(@babel/core@7.29.17)(@opentelemetry/api@1.10.0)(@types/node@24.19.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)

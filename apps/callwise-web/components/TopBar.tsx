@@ -10,6 +10,7 @@ export function TopBar({ source }: { source: Source }) {
       </a>
       <nav className="topnav" aria-label="Sections">
         <a href="#board">{content.nav.board}</a>
+        <a href="#proof">{content.nav.proof}</a>
         <a href="#builders">{content.nav.builders}</a>
       </nav>
       <SourceTag source={source} />

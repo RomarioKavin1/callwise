@@ -1,51 +1,70 @@
-// Shapes the Callwise API returns. Times are ISO-8601 strings; money is in USD.
+// Shapes the Callwise market API returns (apps/callwise-market/src/api.ts). Times from the API are unix
+// seconds unless the field name says ISO; money is HBAR unless the field name says Usd.
 
-export type Outcome = "paid" | "refunded";
+/** Settlement result. HIT pays the seller; MISS refunds the buyer plus the seller's bond; VOID refunds both. */
+export type Result = "hit" | "miss" | "void";
+
+export type OnchainRecord = {
+  posted: number;
+  hits: number;
+  misses: number;
+  voids: number;
+  unrevealed: number;
+  settled: number;
+  hitRate: number;
+  wilson: number;
+  confidence: number;
+};
 
 export type Seller = {
-  /** ENS name; the track record lives in its text records. */
+  /** Label under the root, e.g. "momo". */
+  name: string;
+  /** Full ENS name. */
   ens: string;
-  /** Share of settled calls that were right, 0..1. */
-  hitRate: number;
-  /** Calls settled so far. */
-  settled: number;
-  /** Price of one call, USD. */
-  priceUsd: number;
-  /** Most recent outcomes, newest last. */
-  recent?: Outcome[];
+  strategy: string;
+  /** The seller's record from `sellerStats` on the contract (null if the market could not read it). */
+  onchain: OnchainRecord | null;
+  priceUsd: number | null;
+  priceHbar: number;
+  /** Most recent non-void outcomes, newest last. */
+  recent?: ("paid" | "refunded")[];
 };
+
+export type CallLinks = { post: string | null; reveal: string | null; settle: string | null; ens: string | null };
 
 export type Call = {
   id: string;
   seller: string;
-  /** e.g. "HBAR/USD" */
+  sellerEns: string | null;
+  status: string;
+  buyDeadline: number;
+  expiry: number;
+  priceHbar: number;
+  coverHbar: number;
+  bondHbar: number;
+  buyers: number;
+  maxBuyers: number;
+  links: CallLinks;
   market: string;
-  priceUsd: number;
-  sealedAt: string;
   revealAt: string;
-  /** Hedera transaction id of the seal, if known. */
-  sealTx?: string;
-  buyers?: number;
 };
 
-export type Settlement = {
-  id: string;
+export type Settlement = Call & {
   callId: string;
-  seller: string;
-  market: string;
-  outcome: Outcome;
-  amountUsd: number;
+  result: Result;
   settledAt: string;
-  /** Hedera transaction id of the settlement. */
-  txId?: string;
 };
 
 export type Stats = {
-  callsSettled: number;
-  hitRate: number;
-  paidUsd: number;
-  refundedUsd: number;
-  sellers: number;
+  revenueHbar: number;
+  costHbar: number;
+  netHbar: number;
+  netUsd: number | null;
+  outsideRevenueHbar: number;
+  houseRevenueHbar: number;
+  outsidePayers: number;
+  housePayers: number;
+  lines: number;
 };
 
 /** "live" came from the API; "demo" is the labelled mock fallback. */
@@ -58,4 +77,8 @@ export type Board = {
   calls: Sourced<Call[]>;
   settlements: Sourced<Settlement[]>;
   stats: Sourced<Stats>;
+  /** Server time of this read, ms. */
+  now: number;
+  /** HCS topic ids from the API, if live. */
+  topics: { calls: string; ledger: string } | null;
 };

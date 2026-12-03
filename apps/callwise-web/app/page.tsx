@@ -1,22 +1,27 @@
+import { Books } from "@/components/Books";
 import { Builders } from "@/components/Builders";
 import { CallBoard } from "@/components/CallBoard";
+import { EnsPanel } from "@/components/EnsPanel";
 import { HeroArt } from "@/components/HeroArt";
 import { HowItWorks } from "@/components/HowItWorks";
 import { Pixel } from "@/components/Pixel";
+import { Proof } from "@/components/Proof";
 import { Receipts } from "@/components/Receipts";
 import { TopBar } from "@/components/TopBar";
 import { getBoard } from "@/lib/api";
 import { ENS_APP, GITHUB, TOPIC, hashscan } from "@/lib/config";
 import { content } from "@/lib/content";
+import { readEns } from "@/lib/ens";
 
-// Re-fetch the API at most every 15 s.
+// Re-fetch the API at most every 15 s (ENS reads are cached separately for 60 s).
 export const revalidate = 15;
 
 const h = content.hero;
 const f = content.footer;
 
 export default async function Home() {
-  const board = await getBoard();
+  const [board, ens] = await Promise.all([getBoard(), readEns()]);
+  const topic = TOPIC || board.topics?.calls || "";
   const anyDemo = [board.sellers, board.calls, board.settlements, board.stats].some((s) => s.source === "demo");
   return (
     <>
@@ -53,9 +58,12 @@ export default async function Home() {
           <HeroArt />
         </section>
 
-        <CallBoard sellers={board.sellers} calls={board.calls} />
+        <CallBoard sellers={board.sellers} calls={board.calls} now={board.now} />
+        <EnsPanel ens={ens} />
         <HowItWorks />
         <Receipts settlements={board.settlements} />
+        <Books stats={board.stats} ledgerTopic={board.topics?.ledger ?? null} />
+        <Proof />
         <Builders />
       </main>
       <footer className="foot">
@@ -65,7 +73,7 @@ export default async function Home() {
             <a href={GITHUB} target="_blank" rel="noreferrer noopener">
               {f.github}
             </a>
-            <a href={TOPIC ? hashscan.topic(TOPIC) : hashscan.home} target="_blank" rel="noreferrer noopener">
+            <a href={topic ? hashscan.topic(topic) : hashscan.home} target="_blank" rel="noreferrer noopener">
               {f.topic}
             </a>
             <a href={ENS_APP} target="_blank" rel="noreferrer noopener">
