@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url";
 import { existsSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
 import { AbiCoder, Wallet, hexlify, keccak256, randomBytes, verifyMessage } from "ethers";
-import { commitOf, hbarToTinybar, loadCalls, loadSellerAccount, postCall, revealCalls, sealCall, sealMessage, sellerFile, type ChainCall, type SellCtx, type SellerEscrow } from "../src/sell.ts";
+import { commitOf } from "../src/chain.ts";
+import { hbarToTinybar, loadCalls, loadSellerAccount, postCall, revealCalls, sealCall, sealMessage, sellerFile, type ChainCall, type SellCtx, type SellerEscrow } from "../src/sell.ts";
 
 const key = hexlify(randomBytes(32));
 const wallet = new Wallet(key);

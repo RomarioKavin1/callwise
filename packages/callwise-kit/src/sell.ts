@@ -5,6 +5,8 @@
 // sent, so a crash can never lose a reveal. Set CALLWISE_SELLER_FILE to use another file.
 //
 // Units: contract args are tinybar (1e8 per HBAR); the JSON-RPC tx `value` is weibar (1e18 per HBAR).
+import { commitOf } from "./chain.ts";
+import { loadAccount } from "./wallet.ts";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -31,10 +33,6 @@ export function hbarToTinybar(hbar: string | number): bigint {
 }
 export const tinybarToHbar = (t: bigint) => Number(t) / 1e8;
 
-/** commit = keccak256(abi.encode(seller, up, salt)), as CallEscrow.commitOf. */
-export function commitOf(seller: string, up: boolean, salt: string): string {
-  return keccak256(AbiCoder.defaultAbiCoder().encode(["address", "bool", "bytes32"], [seller, up, salt]));
-}
 /** The exact text signed (EIP-191) to seal a call with the market. */
 export const sealMessage = (callId: string, up: boolean, salt: string) => `callwise seal ${callId} ${up ? "up" : "down"} ${salt}`;
 /** The exact text signed (EIP-191) to register `<label>.<root>`. */
@@ -49,13 +47,14 @@ export type SellerAccount = { id: string; key: string; evm: string };
  * required (its EVM address is the seller on-chain). Kept to this one function so a wallet file can replace it.
  */
 export async function loadSellerAccount(env: NodeJS.ProcessEnv = process.env): Promise<SellerAccount> {
-  const c = credsFromEnv(env);
+  // Same precedence as buying: env HEDERA_ACCOUNT_ID + HEDERA_PRIVATE_KEY, else the local wallet (`callwise wallet new`).
+  const a = await loadAccount(env, { resolve: false });
   let raw: string;
   try {
-    raw = "0x" + parseKey(c.privateKey).toStringRaw();
-    return { id: c.accountId, key: raw, evm: new Wallet(raw).address };
+    raw = "0x" + parseKey(a.key).toStringRaw();
+    return { id: a.id, key: raw, evm: new Wallet(raw).address };
   } catch {
-    throw new Error("the seller kit needs a testnet ECDSA key (HEX) in HEDERA_PRIVATE_KEY");
+    throw new Error("selling needs a testnet ECDSA key: use `callwise wallet new`, or an ECDSA (HEX) HEDERA_PRIVATE_KEY");
   }
 }
 

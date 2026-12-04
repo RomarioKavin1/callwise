@@ -65,7 +65,28 @@ export type BuyResult = {
   links: { payment: string; cover: string | null; contract?: string; calls?: string; account: string };
   terms?: string;
   demo?: boolean;
+  /** HBAR actually signed over x402. */
+  amountHbar: number;
+  /** Verification material (markets from 4 Dec 14:40 IST on): check commitOf(sellerEvm, up, salt) == getCall(id).commit. */
+  salt: string | null;
+  commit: string | null;
+  sellerEvm: string | null;
+  payerEvm: string | null;
+  contract: { address: string; contractId: string } | null;
+  coverHbar: number | null;
+  bondHbar: number | null;
 };
+
+/** A buy error; `paid` is true when x402 settled a payment that was not refunded (it counts toward the spend cap). */
+export class BuyError extends Error {
+  paid: boolean;
+  paymentTx?: string;
+  constructor(message: string, paid: boolean, paymentTx?: string) {
+    super(message);
+    this.paid = paid;
+    this.paymentTx = paymentTx;
+  }
+}
 
 const mirrorId = (tx: string) => (tx.includes("@") ? tx.replace("@", "-").replace(/\.(\d+)$/, "-$1") : tx);
 
@@ -90,11 +111,11 @@ export async function buyCall(m: Market, callId: string, creds: Creds, log: (s: 
   try {
     body = JSON.parse(text);
   } catch {
-    throw new Error(`market returned HTTP ${res.status}: ${text.slice(0, 200)}`);
+    throw new BuyError(`market returned HTTP ${res.status}: ${text.slice(0, 200)}`, Boolean(settle?.transaction), settle?.transaction);
   }
   if (!res.ok) {
     const extra = body.refundTx ? ` (refund tx ${body.refundTx})` : "";
-    throw new Error(`buy failed, HTTP ${res.status}: ${body.error ?? text.slice(0, 200)}${extra}`);
+    throw new BuyError(`buy failed, HTTP ${res.status}: ${body.error ?? text.slice(0, 200)}${extra}`, Boolean(settle?.transaction ?? body.paymentTx) && !body.refundTx, body.paymentTx ?? settle?.transaction);
   }
   const paymentTx = String(body.paymentTx ?? settle?.transaction ?? "");
   return {
@@ -118,6 +139,14 @@ export async function buyCall(m: Market, callId: string, creds: Creds, log: (s: 
     },
     terms: body.terms,
     demo: body.demo,
+    amountHbar: Number(t.amountTinybar) / 1e8,
+    salt: typeof body.salt === "string" ? body.salt : null,
+    commit: typeof body.commit === "string" ? body.commit : null,
+    sellerEvm: typeof body.sellerEvm === "string" ? body.sellerEvm.toLowerCase() : null,
+    payerEvm: typeof body.payerEvm === "string" && body.payerEvm ? body.payerEvm.toLowerCase() : null,
+    contract: body.contract?.address && body.contract?.contractId ? { address: String(body.contract.address), contractId: String(body.contract.contractId) } : null,
+    coverHbar: typeof body.coverHbar === "number" ? body.coverHbar : null,
+    bondHbar: typeof body.bondHbar === "number" ? body.bondHbar : null,
   };
 }
 

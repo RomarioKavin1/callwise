@@ -215,7 +215,14 @@ export function startApi(agent: CallwiseAgent, port = PORT): Server {
           seller: call.sellerName ?? agent.outsideLabel(call.seller) ?? call.seller,
           demo: Boolean(call.demo),
           links: { cover: evmLink(out.coverTx), calls: hashscanTopic(agent.topics()?.calls ?? ""), contract: hashscanContract(agent.escrow()!.contractId) },
-          terms: "HIT: the seller keeps your cover. MISS: you get cover + bond (1.6 HBAR) back on-chain. VOID: cover refunded.",
+          terms: `HIT: the seller keeps your ${Number(call.coverPerBuyer) / 1e8} HBAR cover. MISS: you get cover + bond (${Number(BigInt(call.coverPerBuyer) + BigInt(call.bondPerBuyer)) / 1e8} HBAR) back on-chain. VOID: cover refunded.`,
+          // Verify before the reveal: keccak256(abi.encode(sellerEvm, up, salt)) must equal getCall(callId).commit on `contract`.
+          salt: call.salt ?? null,
+          commit: call.commit,
+          sellerEvm: call.seller,
+          contract: { address: agent.escrow()!.address, contractId: agent.escrow()!.contractId },
+          coverHbar: Number(call.coverPerBuyer) / 1e8,
+          bondHbar: Number(call.bondPerBuyer) / 1e8,
         },
         s.headers,
       );
