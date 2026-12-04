@@ -12,7 +12,8 @@
     "gate": "tsx src/gate.ts",
     "resolve": "tsx src/cli.ts",
     "set-contract": "tsx src/set-contract.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "refresh-context": "tsx src/refresh-context.ts"
   },
   "dependencies": {
     "ethers": "^6.13.4"

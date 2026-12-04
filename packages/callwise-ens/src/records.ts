@@ -22,7 +22,7 @@ export function contractRecord(): string {
 }
 
 export function callwiseUrl(): string {
-  return env("CALLWISE_URL", false) || "https://github.com/RomarioKavin1/callwise/tree/main";
+  return env("CALLWISE_URL", false) || "https://callwise-five.vercel.app";
 }
 
 const SELLER_PITCH: Record<SellerLabel, { description: string; style: string }> = {
@@ -45,7 +45,7 @@ function sellerAgentContext(label: SellerLabel, root: string): string {
     `A house seller on Callwise. ${SELLER_PITCH[label].style}`,
     "",
     "- Product: one sealed call, HBAR `up` or `down` over 1 h, from the first Chainlink HBAR/USD round after posting to the price in force at expiry (Hedera testnet).",
-    "- Bond: 0.8 HBAR per buyer (implied confidence = bond / (bond + cover)).",
+    "- Price 1 HBAR. Bond: 0.6 HBAR per buyer; a MISS pays the buyer 1.2 HBAR, a VOID returns the full 1 HBAR.",
     `- Buy through the market: see \`agent-endpoint[x402]\` on market.${root}.`,
     "- Track record: `callwise.wilson`, `callwise.stats` and `callwise.proof` on this name are written by the market key only, from on-chain `sellerStats`.",
   ].join("\n");
@@ -68,7 +68,7 @@ export function marketRecords(root: string): Record<string, string> {
       "The Callwise market agent. It takes x402 payments, calls `cover` on the CallEscrow contract, settles calls and publishes seller stats to ENS.",
       "",
       "- `agent-endpoint[x402]`: the paid buy endpoint (`GET /calls/:id/buy`, 1 HBAR).",
-      "- `agent-endpoint[mcp]`: the MCP server (`list_sellers`, `quote`, `buy_call`).",
+      "- MCP: there is no hosted MCP server. Each buyer runs the Callwise kit's MCP server locally (`packages/callwise-kit`, `cli.ts mcp`, 9 tools), so its key never leaves its machine.",
       "- `callwise.payTo`: the Hedera account x402 pays.",
     ].join("\n"),
     url: callwiseUrl(),
