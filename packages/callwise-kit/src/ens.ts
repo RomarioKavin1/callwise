@@ -49,8 +49,8 @@ export async function ensTexts<K extends string>(name: string, keys: readonly K[
   return Object.fromEntries(keys.map((k, i) => [k, v[i]])) as Record<K, string>;
 }
 
-const SELLER_KEYS = ["callwise.stats", "callwise.wilson", "callwise.confidence", "callwise.asof", "callwise.proof", "callwise.payTo", "description"] as const;
-const MARKET_KEYS = ["agent-endpoint[x402]", "agent-endpoint[mcp]", "callwise.payTo", "callwise.proof"] as const;
+const SELLER_KEYS = ["callwise.stats", "callwise.wilson", "callwise.asof", "callwise.proof", "callwise.payTo", "description"] as const;
+const MARKET_KEYS = ["agent-endpoint[x402]", "callwise.payTo", "callwise.proof"] as const;
 
 export type EnsSeller = {
   label: string;
@@ -59,7 +59,6 @@ export type EnsSeller = {
   account: string | null;
   stats: { posted?: number; hits?: number; misses?: number; voids?: number; unrevealed?: number; settled?: number; hitRate?: number } | null;
   wilson: number | null;
-  confidence: number | null;
   asof: string;
   proof: string;
   description: string;
@@ -73,7 +72,6 @@ export type EnsMarket = {
   previousContract: string;
   /** Raw `agent-endpoint[x402]` on the market name. */
   x402: string;
-  mcp: string;
   /** Hedera account id that x402 must pay (from `callwise.payTo`). */
   payTo: string | null;
   proof: string;
@@ -103,7 +101,6 @@ export async function readEns(root = KIT.ensRoot): Promise<EnsMarket> {
     contract: r["callwise.contract"],
     previousContract: r["callwise.contract.previous"],
     x402: m["agent-endpoint[x402]"],
-    mcp: m["agent-endpoint[mcp]"],
     payTo: acct(m["callwise.payTo"]),
     proof: m["callwise.proof"],
     sellers: labels.map((label, i) => ({
@@ -112,7 +109,6 @@ export async function readEns(root = KIT.ensRoot): Promise<EnsMarket> {
       account: acct(ss[i]["callwise.payTo"]),
       stats: parse(ss[i]["callwise.stats"]),
       wilson: num(ss[i]["callwise.wilson"]),
-      confidence: num(ss[i]["callwise.confidence"]),
       asof: ss[i]["callwise.asof"],
       proof: ss[i]["callwise.proof"],
       description: ss[i].description,

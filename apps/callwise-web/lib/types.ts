@@ -1,7 +1,7 @@
 // Shapes the Callwise market API returns (apps/callwise-market/src/api.ts). Times from the API are unix
 // seconds unless the field name says ISO; money is HBAR unless the field name says Usd.
 
-/** Settlement result. HIT pays the seller; MISS pays the buyer cover + bond; VOID returns the cover to the buyer. */
+/** Settlement result. HIT pays the seller the cover; MISS pays each buyer cover + bond; VOID returns the full price (v2) or the cover (v1). */
 export type Result = "hit" | "miss" | "void";
 
 export type OnchainRecord = {
@@ -13,7 +13,6 @@ export type OnchainRecord = {
   settled: number;
   hitRate: number;
   wilson: number;
-  confidence: number;
 };
 
 export type Seller = {
@@ -83,6 +82,8 @@ export type Board = {
   stats: Sourced<Stats>;
   /** Server time of this read, ms. */
   now: number;
+  /** The market API this read used and where its URL came from (ENS, or the env fallback). null: none. */
+  api: { url: string; source: "ens" | "env" } | null;
   /** HCS topic ids from the API, if live. */
   topics: { calls: string; ledger: string } | null;
 };

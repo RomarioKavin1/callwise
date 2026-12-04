@@ -64,13 +64,22 @@ export const PITCH_KEYS = ["description", "agent-context", "url"] as const;
 export const STATS_KEYS = [
   "callwise.stats",
   "callwise.wilson",
-  "callwise.confidence",
   "callwise.asof",
   "callwise.proof",
   "callwise.payTo",
   "agent-endpoint[x402]",
-  "agent-endpoint[mcp]",
 ] as const;
+/**
+ * Keys that are no longer written or read. `callwise.confidence` was bond / (bond + cover), always 0.5 at the house
+ * terms; `agent-endpoint[mcp]` was never set (there is no hosted MCP server). Names set up before 4 Dec 2026 still
+ * grant the market key the setter role for both, and may still hold an old `callwise.confidence` value.
+ */
+export const RETIRED_STATS_KEYS = ["callwise.confidence", "agent-endpoint[mcp]"] as const;
+/** Keys only the root owner sets, on the root name. */
+export const ROOT_KEYS = ["callwise.contract", "callwise.contract.previous", "callwise.market", "callwise.sellers"] as const;
+/** Stats keys the market writes on a seller name / on its own name (both subsets of STATS_KEYS). */
+export const SELLER_STATS_KEYS = ["callwise.stats", "callwise.wilson", "callwise.asof", "callwise.proof", "callwise.payTo", "agent-endpoint[x402]"] as const;
+export const MARKET_STATS_KEYS = ["agent-endpoint[x402]", "callwise.payTo"] as const;
 export type PitchKey = (typeof PITCH_KEYS)[number];
 export type StatsKey = (typeof STATS_KEYS)[number];
 

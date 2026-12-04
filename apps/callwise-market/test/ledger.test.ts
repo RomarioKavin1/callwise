@@ -123,8 +123,13 @@ describe("P&L honesty (fix 4)", () => {
     expect(p.revenueHbar).toBe(1);
     expect(p.costHbar).toBe(0.6);
     expect(p.netHbar).toBeCloseTo(0.4, 8);
-    expect(p.refundedHbar).toBe(1);
-    expect(p.refunds).toBe(1);
+    expect(p.paymentRefundsHbar).toBe(1);
+    expect(p.paymentRefunds).toBe(1);
+    // the stored line stays `cost`; the label says how it is counted
+    expect(p.byWhat["cost:refund"]).toEqual({ kind: "cost", countedAs: "negative-revenue", count: 1, hbar: 1 });
+    expect(p.byWhat["cost:cover"]).toEqual({ kind: "cost", countedAs: "cost", count: 1, hbar: 0.6 });
+    expect(p.byWhat["revenue:x402"]).toEqual({ kind: "revenue", countedAs: "revenue", count: 2, hbar: 2 });
+    expect(lines[1].kind).toBe("cost");
     expect(p.outsideRevenueHbar).toBe(1);
     expect(p.outsidePayers).toBe(1); // 0.0.999 was refunded: not a payer
   });
@@ -183,14 +188,57 @@ describe("P&L honesty (fix 4)", () => {
     const st = statsView(books.pnl(), calls, 0.1);
     const lv = ledgerView(store.state.ledger, books.house, books.pnl(), 200, null);
     for (const k of ["revenueTinybar", "costTinybar", "netTinybar", "outsidePayers", "housePayers", "outsideRevenueHbar", "houseRevenueHbar"] as const) expect(st[k]).toEqual(lv.totals[k]);
-    expect(st).toMatchObject({ revenueHbar: 1, netHbar: 0.4, housePayers: 1, outsidePayers: 0, paymentRefundsHbar: 1 });
-    // per-call terms, not ECON: hit pays 1 x 0.6 cover; miss refunds 2 x (0.6 + 0.9)
-    expect(st.paidHbar).toBe(0.6);
-    expect(st.refundedHbar).toBe(3);
-    expect(st.paidUsd).toBe(0.06);
+    expect(st).toMatchObject({ revenueHbar: 1, netHbar: 0.4, housePayers: 1, outsidePayers: 0, paymentRefundsHbar: 1, paymentRefunds: 1 });
+    // the refund figure is one field with one meaning in both bodies
+    expect(st.paymentRefundsHbar).toBe(lv.totals.paymentRefundsHbar);
+    expect(st).not.toHaveProperty("refundedHbar");
+    expect(lv.totals).not.toHaveProperty("refundedHbar");
+    // escrow payouts, per-call terms, not ECON: hit pays the seller 1 x 0.6 cover; miss pays buyers 2 x (0.6 + 0.9)
+    expect(st.sellerPayoutsHbar).toBe(0.6);
+    expect(st.buyerPayoutsHbar).toBe(3);
+    expect(st.sellerPayoutsUsd).toBe(0.06);
+    expect(st.buyerPayoutsUsd).toBe(0.3);
     expect(lv.items[0]).toMatchObject({ outside: false, storedOutside: true });
     expect(lv.items[2]).not.toHaveProperty("storedOutside");
     expect(lv.verified).toBe(true);
+  });
+});
+
+describe("/stats field names", () => {
+  it("every ledger total is identical in /stats and /ledger", () => {
+    const store = new Store(null);
+    const books = new Books(store, new Set(["0.0.11720116"]), null);
+    books.book({ kind: "revenue", what: "x402 buy call #1", amountTinybar: 100_000_000n, counterparty: "0.0.999", tx: null });
+    books.book({ kind: "cost", what: "refund call #1: x", amountTinybar: 100_000_000n, counterparty: "0.0.999", tx: null });
+    books.book({ kind: "revenue", what: "x402 buy call #2", amountTinybar: 100_000_000n, counterparty: "0.0.888", tx: null });
+    books.book({ kind: "cost", what: "voidfee call #2", amountTinybar: 40_000_000n, counterparty: "0.0.888", tx: null });
+    books.book({ kind: "cost", what: "fees: 2 hcs", amountTinybar: 1_000_000n, counterparty: "hedera-network-fees", tx: null });
+    const p = books.pnl();
+    const st = statsView(p, [], null) as Record<string, unknown>;
+    const lv = ledgerView(store.state.ledger, books.house, p, 200, null);
+    for (const [k, v] of Object.entries(lv.totals)) expect(st[k], k).toEqual(v);
+    expect(p).toMatchObject({ revenueHbar: 0.6, costHbar: 0.01, paymentRefundsHbar: 1, paymentRefunds: 1, voidFeesReturnedHbar: 0.4 });
+    expect(p.byWhat["cost:voidfee"]).toMatchObject({ kind: "cost", countedAs: "negative-revenue", hbar: 0.4 });
+    expect(p.byWhat["cost:fees"]).toMatchObject({ kind: "cost", countedAs: "cost" });
+    // revenue - negative revenue = revenueHbar; only countedAs "cost" lines make costHbar
+    const sum = (as: string) => Object.values(p.byWhat).filter((b) => b.countedAs === as).reduce((a, b) => a + b.hbar, 0);
+    expect(sum("revenue") - sum("negative-revenue")).toBeCloseTo(p.revenueHbar, 8);
+    expect(sum("cost")).toBeCloseTo(p.costHbar, 8);
+  });
+
+  it("callsSettled counts every settled call; hitRate is over decided (hit + miss) calls only", () => {
+    const calls: CallRec[] = [
+      { ...callRec("1"), settled: true, outcome: "hit", buyers: [buyer] },
+      { ...callRec("2"), settled: true, outcome: "hit" },
+      { ...callRec("3"), settled: true, outcome: "miss", buyers: [buyer] },
+      { ...callRec("4"), settled: true, outcome: "void", buyers: [buyer] },
+      { ...callRec("5") }, // not settled
+    ];
+    const st = statsView(pnl([]), calls, null);
+    expect(st).toMatchObject({ callsSettled: 4, callsDecided: 3, callsHit: 2, callsMiss: 1, callsVoid: 1, hitRate: 0.6667 });
+    expect(st.callsSettled).toBe(st.callsHit + st.callsMiss + st.callsVoid);
+    // a VOID pays neither side from the escrow totals
+    expect(st).toMatchObject({ sellerPayoutsHbar: 0.6, buyerPayoutsHbar: 1.2, sellerPayoutsUsd: null });
   });
 });
 

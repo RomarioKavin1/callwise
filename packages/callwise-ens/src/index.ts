@@ -15,7 +15,7 @@ import {
 import { env, loadEnv } from "./env.ts";
 import { loadState } from "./state.ts";
 
-export { PITCH_KEYS, STATS_KEYS, type PitchKey, type StatsKey } from "./config.ts";
+export { PITCH_KEYS, STATS_KEYS, RETIRED_STATS_KEYS, ROOT_KEYS, SELLER_STATS_KEYS, MARKET_STATS_KEYS, type PitchKey, type StatsKey } from "./config.ts";
 export { txLink, addrLink, ETHERSCAN } from "./config.ts";
 // Seller subnames (setup and the market's outside-seller registration).
 export { registerSeller, sellerLabelTaken, checkSellerLabel, SELLER_LABEL_RE, RESERVED_LABELS, RESERVED_PREFIXES, type RegisterSellerOpts, type RegisterSellerResult } from "./subnames.ts";
@@ -76,12 +76,10 @@ export interface CallwiseSeller {
   name: string;
   payTo: string;
   x402: string;
-  mcp: string;
   /** `callwise.stats`, JSON-parsed when it is JSON (raw string otherwise; null if unset). */
   stats: unknown;
   /** `callwise.wilson` as a number (null if unset or not numeric). */
   wilson: number | null;
-  confidence: number | null;
   asof: string;
   proof: string;
   description: string;
@@ -93,7 +91,6 @@ export interface CallwiseMarket {
   name: string;
   payTo: string;
   x402: string;
-  mcp: string;
   proof: string;
   asof: string;
   description: string;
@@ -133,7 +130,6 @@ export async function resolveCallwise(rootName?: string): Promise<Callwise> {
       name: marketName,
       payTo: m["callwise.payTo"],
       x402: m["agent-endpoint[x402]"],
-      mcp: m["agent-endpoint[mcp]"],
       proof: m["callwise.proof"],
       asof: m["callwise.asof"],
       description: m.description,
@@ -147,10 +143,8 @@ export async function resolveCallwise(rootName?: string): Promise<Callwise> {
         name: `${label}.${root}`,
         payTo: s["callwise.payTo"],
         x402: s["agent-endpoint[x402]"],
-        mcp: s["agent-endpoint[mcp]"],
         stats: json(s["callwise.stats"]),
         wilson: num(s["callwise.wilson"]),
-        confidence: num(s["callwise.confidence"]),
         asof: s["callwise.asof"],
         proof: s["callwise.proof"],
         description: s.description,

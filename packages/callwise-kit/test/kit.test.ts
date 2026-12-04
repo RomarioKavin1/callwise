@@ -45,7 +45,8 @@ describe("ranking", () => {
     );
     expect(r.map((q) => q.callId)).toEqual(["1", "2"]); // the better seller is worth more once the trade counts
     expect(r[0].ev).toBeGreaterThan(0);
-    expect(r[0].confidence).toBe(0.5);
+    expect(r[0]).not.toHaveProperty("confidence");
+    expect(r[0]).toMatchObject({ coverHbar: 0.8, bondHbar: 0.8 });
   });
 });
 

@@ -26,6 +26,15 @@ async function ensureTopic(client: Client, key: PrivateKey): Promise<string> {
   return id;
 }
 
+/**
+ * The fields every decision record starts with. `budgetHbar` is the lifetime budget and `spentHbar` what the buyer
+ * has spent against it so far (call prices plus HBAR sold in swaps); `runCycle` sets `spentHbar` again when it
+ * logs, so a record that bought shows the figure after that buy.
+ */
+export function decisionBase(o: { ts: number; root: string; tradeEdge: number; budgetHbar: number; spentHbar: number; sellers: unknown[]; dryRun?: boolean }): Record<string, any> {
+  return { kind: "decision", agent: "callwise-buyer", ts: o.ts, root: o.root, te: o.tradeEdge, budgetHbar: o.budgetHbar, spentHbar: o.spentHbar, s: o.sellers, ...(o.dryRun ? { dry: true } : {}) };
+}
+
 /** HCS messages are ≤ 1024 B: trim the per-seller list first, then fail loudly. */
 export function compact(rec: Record<string, unknown>): string {
   let s = JSON.stringify(rec);

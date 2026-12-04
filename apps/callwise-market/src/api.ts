@@ -56,26 +56,39 @@ export class Reservations {
   }
 }
 
-/** `/stats` body (minus live fields). Totals come from the same P&L as `/ledger`, so the two always agree. */
+/**
+ * `/stats` body (minus live fields). The ledger totals (`...p`) are the same object `/ledger` returns as `totals`,
+ * so every shared field agrees. The fields added here are counted from the calls, not from the ledger:
+ *   - `callsSettled`: every settled call, VOID included. `callsHit + callsMiss + callsVoid`.
+ *   - `callsDecided`: settled HIT or MISS (no VOID). The denominator of `hitRate`.
+ *   - `sellerPayoutsHbar`: escrow paid to sellers on HIT calls (cover x buyers).
+ *   - `buyerPayoutsHbar`: escrow paid to buyers on MISS calls ((cover + bond) x buyers).
+ * Neither payout is a market refund: x402 payments the market returned are `paymentRefundsHbar` (ledger totals).
+ */
 export function statsView(p: PnL, calls: CallRec[], px: number | null) {
-  const settled = calls.filter((c) => c.settled && c.outcome !== "void");
-  const hitsN = settled.filter((c) => c.outcome === "hit").length;
+  const settled = calls.filter((c) => c.settled);
+  const hits = settled.filter((c) => c.outcome === "hit");
+  const misses = settled.filter((c) => c.outcome === "miss");
+  const voids = settled.filter((c) => c.outcome === "void");
+  const decided = hits.length + misses.length;
   const toUsd = (h: number) => (px ? Math.round(h * px * 10_000) / 10_000 : null);
   // Per-call terms (outside calls may carry a bigger bond than the house default).
-  const paidHbar = settled.filter((c) => c.outcome === "hit").reduce((a, c) => a + c.buyers.length * Number(c.coverPerBuyer), 0) / 1e8;
-  const refundedHbar = settled.filter((c) => c.outcome === "miss").reduce((a, c) => a + c.buyers.length * (Number(c.coverPerBuyer) + Number(c.bondPerBuyer)), 0) / 1e8;
+  const sellerPayoutsHbar = hits.reduce((a, c) => a + c.buyers.length * Number(c.coverPerBuyer), 0) / 1e8;
+  const buyerPayoutsHbar = misses.reduce((a, c) => a + c.buyers.length * (Number(c.coverPerBuyer) + Number(c.bondPerBuyer)), 0) / 1e8;
   return {
     ...p,
     netUsd: toUsd(p.netHbar),
     hbarUsd: px,
     callsSettled: settled.length,
-    hitRate: settled.length ? Math.round((hitsN / settled.length) * 10_000) / 10_000 : 0,
-    paidHbar,
-    refundedHbar: refundedHbar,
-    paidUsd: toUsd(paidHbar),
-    refundedUsd: toUsd(refundedHbar),
-    // x402 refunds the market made (failed covers): negative revenue, already out of revenueHbar.
-    paymentRefundsHbar: p.refundedHbar,
+    callsDecided: decided,
+    callsHit: hits.length,
+    callsMiss: misses.length,
+    callsVoid: voids.length,
+    hitRate: decided ? Math.round((hits.length / decided) * 10_000) / 10_000 : 0,
+    sellerPayoutsHbar,
+    buyerPayoutsHbar,
+    sellerPayoutsUsd: toUsd(sellerPayoutsHbar),
+    buyerPayoutsUsd: toUsd(buyerPayoutsHbar),
   };
 }
 
@@ -136,6 +149,22 @@ export function callStatus(c: CallRec, t = nowS()): "open" | "closed" | "expired
   if (t >= c.expiry) return "expired";
   if (t >= c.buyDeadline || c.buyers.length >= c.maxBuyers) return "closed";
   return "open";
+}
+
+/**
+ * `GET /calls?status=`: the four exact statuses (the same word each item carries in `status`), plus `buyable`
+ * (items with `buyable: true`: open, a free slot, and the market can sell it) and `unsettled` (open, closed or
+ * expired: every call still waiting for its outcome).
+ */
+export const STATUS_FILTERS = ["open", "closed", "expired", "settled", "buyable", "unsettled"] as const;
+export type StatusFilter = (typeof STATUS_FILTERS)[number];
+export const isStatusFilter = (s: string | null): s is StatusFilter | null => s === null || (STATUS_FILTERS as readonly string[]).includes(s);
+export function matchesStatus(c: CallRec, want: StatusFilter | null, t = nowS()): boolean {
+  if (want === null) return true;
+  const status = callStatus(c, t);
+  if (want === "buyable") return isBuyable(c, status);
+  if (want === "unsettled") return status !== "settled";
+  return status === want;
 }
 
 /**
@@ -395,7 +424,7 @@ export function startApi(agent: CallwiseAgent, port = PORT, opts: { x402?: X402 
     for (const name of SELLER_NAMES) {
       const a = agent.sellers[name as SellerName].agent;
       const onchain = escrow ? await escrow.sellerStats(a.evm) : null;
-      const rec = onchain ? sellerRecord(onchain, { bond: ECON.bond, cover: ECON.cover, proof: agent.proof(), unrevealedInMisses: true }) : null;
+      const rec = onchain ? sellerRecord(onchain, { proof: agent.proof(), unrevealedInMisses: true }) : null;
       const e = ens?.sellers?.find((s: { label: string }) => s.label === name) ?? null;
       const recent = Object.values(agent.store.state.calls)
         .filter((c) => c.sellerName === name && c.settled && c.outcome !== "void")
@@ -411,7 +440,7 @@ export function startApi(agent: CallwiseAgent, port = PORT, opts: { x402?: X402 
         // House sellers are open rules on public data (anyone can recompute them); they keep the market live.
         strategy: name === "momo" ? `House demo seller. Open rule: momentum over the last ${process.env.CALLWISE_ROUNDS || 6} Chainlink rounds` : `House demo seller. Open rule: mean reversion vs the ${process.env.CALLWISE_ROUNDS || 6}-round mean`,
         onchain: rec,
-        ensRecords: e ? { wilson: e.wilson, stats: e.stats, confidence: e.confidence, asof: e.asof, proof: e.proof, description: e.description } : null,
+        ensRecords: e ? { wilson: e.wilson, stats: e.stats, asof: e.asof, proof: e.proof, description: e.description } : null,
         hitRate: rec?.hitRate ?? 0,
         settled: rec?.settled ?? 0,
         wilson: rec?.wilson ?? 0,
@@ -424,7 +453,7 @@ export function startApi(agent: CallwiseAgent, port = PORT, opts: { x402?: X402 
     for (const o of Object.values(agent.store.state.outsideSellers ?? {})) {
       if (o.status !== "done") continue;
       const onchain = escrow ? await escrow.sellerStats(o.evm) : null;
-      const rec = onchain ? sellerRecord(onchain, { bond: ECON.bond, cover: ECON.cover, proof: agent.proof(), unrevealedInMisses: true }) : null;
+      const rec = onchain ? sellerRecord(onchain, { proof: agent.proof(), unrevealedInMisses: true }) : null;
       const e = ens?.sellers?.find((s: { label: string }) => s.label === o.label) ?? null;
       const recent = Object.values(agent.store.state.calls)
         .filter((c) => c.seller === o.evm && c.settled && c.outcome !== "void")
@@ -440,7 +469,7 @@ export function startApi(agent: CallwiseAgent, port = PORT, opts: { x402?: X402 
         house: [o.evm, o.account].some((x) => x && HOUSE.has(String(x).toLowerCase())),
         strategy: e?.description || o.description,
         onchain: rec,
-        ensRecords: e ? { wilson: e.wilson, stats: e.stats, confidence: e.confidence, asof: e.asof, proof: e.proof, description: e.description } : null,
+        ensRecords: e ? { wilson: e.wilson, stats: e.stats, asof: e.asof, proof: e.proof, description: e.description } : null,
         hitRate: rec?.hitRate ?? 0,
         settled: rec?.settled ?? 0,
         wilson: rec?.wilson ?? 0,
@@ -462,7 +491,7 @@ export function startApi(agent: CallwiseAgent, port = PORT, opts: { x402?: X402 
       contract: agent.escrow()?.contractId ?? null,
       previousContracts: contractIds().v1 ? [contractIds().v1] : [],
       sellers: SELLER_NAMES.length + Object.values(agent.store.state.outsideSellers ?? {}).filter((o) => o.status === "done").length,
-      note: "Market P&L from its own ledger (HBAR); x402 refunds count as negative revenue, and outside/house follows the current house set. Sepolia gas for ENS writes is testnet ETH and is not booked.",
+      note: "Market P&L from its own ledger (HBAR). Ledger lines stored as cost:refund (x402 payments returned) and cost:voidfee (fees returned on VOID) are negative revenue: they are subtracted from revenueHbar and are not in costHbar (see byWhat[].countedAs). outside/house follows the current house set. callsSettled counts VOID calls; hitRate is callsHit / callsDecided. sellerPayoutsHbar and buyerPayoutsHbar are escrow payouts on HIT and MISS calls, not market refunds. Sepolia gas for ENS writes is testnet ETH and is not booked.",
     };
   }
 
@@ -531,14 +560,15 @@ export function startApi(agent: CallwiseAgent, port = PORT, opts: { x402?: X402 
     if (path === "/sellers") return done(sellers());
     if (path === "/ledger") return done(Promise.resolve(ledger(url)));
     if (path === "/calls" || path === "/settlements") {
+      const want = path === "/settlements" ? "settled" : url.searchParams.get("status");
+      if (!isStatusFilter(want)) return send(res, 400, { error: `unknown status "${want}": use one of ${STATUS_FILTERS.join(", ")}` });
       return done(
         (async () => {
           const root = await ensReady();
           const px = await hbarUsd();
-          const want = path === "/settlements" ? "settled" : url.searchParams.get("status");
           const all = Object.values(agent.store.state.calls).sort((a, b) => Number(b.id) - Number(a.id));
           const items = all
-            .filter((c) => (want === "settled" ? c.settled : want === "open" ? !c.settled : true))
+            .filter((c) => matchesStatus(c, want))
             .slice(0, 200)
             .map((c) => callView(c, root, px, agent.outsideLabel(c.seller), contractIds()))
             .map((v) =>
