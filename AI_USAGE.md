@@ -7,7 +7,7 @@ Most of the code in this repo was written by AI coding agents (Claude Code, Anth
 - **Specs and plans are committed:** [`docs/CALLWISE_SPEC.md`](docs/CALLWISE_SPEC.md) (the build spec the agents worked from) and the run reports [`archive/hearsay/spikes/RESULTS.md`](archive/hearsay/spikes/RESULTS.md), [`packages/callwise-contracts/SMOKE.md`](packages/callwise-contracts/SMOKE.md), [`packages/callwise-ens/GATE.md`](packages/callwise-ens/GATE.md) and [`apps/callwise-market/E2E.md`](apps/callwise-market/E2E.md).
 - **Planning notes** (ideation, prior-art search, schedule, build log, and the 4 Dec audit and test-run reports) live in the builder's private Obsidian vault and are not in this repo.
 - **Timing:** all code here was written after Thu 3 Dec 2026 22:30 IST (ETHGlobal Classic track). The first commit is `d9c9f1f` at 22:33 IST.
-- **Test counts** in a row are as of that row's work. Current counts are in [`JUDGING.md`](JUDGING.md#8-audit-and-test-history): contracts 57, market 136, kit 80, buyer 16.
+- **Test counts** in a row are as of that row's work. Current counts are in [`JUDGING.md`](JUDGING.md#8-ai-review-findings-their-fixes-and-tests): contracts 57, market 136, kit 80, buyer 16.
 
 ## Callwise (the submission)
 | Path | What AI did | What the builder did |
