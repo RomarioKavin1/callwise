@@ -1,0 +1,12 @@
+{
+  "cycle": 15,
+  "lastRecordJson": "{\"v\":1,\"cycle\":15,\"ts\":1796320828,\"band\":[40,60],\"bandSrc\":\"ens:hearsay-4f9870.eth\",\"oracle\":{\"chainlink\":0.050327,\"spot\":0.050365,\"ageS\":185,\"devPct\":0.076},\"holdings\":{\"hbar\":946.8896,\"usdc\":68.012,\"sharePct\":41.2},\"evidence\":{\"n\":0,\"used\":0,\"tiltPct\":0,\"srcs\":[]},\"decision\":{\"action\":\"hold\",\"amountHbar\":0,\"minOut\":null,\"targetPct\":null,\"reason\":\"in band 41.2%\"},\"swapTx\":null,\"swapStatus\":null,\"ens\":\"hearsay-4f9870.eth\",\"brakes\":[{\"label\":\"g-mx7uy3x59f8255\",\"ttl\":-21,\"ok\":false,\"reason\":\"replay\"},{\"label\":\"g-mx7v1a5xc38062\",\"ttl\":123,\"ok\":false,\"reason\":\"cooldown\"}],\"prevHash\":\"8bfd35c4d2a7431e276b2871e56961c8084bf90f74944640c88689528dd1708c\"}",
+  "topicId": "0.0.11716329",
+  "brake": {
+    "used": [
+      "g-mx7tu99f090493",
+      "g-mx7uy3x59f8255"
+    ],
+    "honouredAt": 1796320684
+  }
+}

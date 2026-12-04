@@ -3,7 +3,16 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-export type Buyer = { account: string; evm: string; paymentTx: string; coverTx?: string; at: number };
+export type Buyer = {
+  account: string;
+  evm: string;
+  paymentTx: string;
+  coverTx?: string;
+  at: number;
+  /** VOID: the market's fee (price - cover) handed back to the buyer. Sent-at guards against double sends. */
+  feeBackSentAt?: number;
+  feeBackTx?: string;
+};
 
 export type CallRec = {
   id: string;

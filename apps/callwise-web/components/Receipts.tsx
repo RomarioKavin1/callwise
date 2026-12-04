@@ -15,12 +15,14 @@ const STAMP: Record<Result, { label: string; hint: string; icon: PixelName }> = 
   void: { label: c.void, hint: c.voidHint, icon: "scale" },
 };
 
-/** What moved, per call: HIT pays the seller the covers; MISS refunds covers plus bonds; VOID refunds covers. */
+/** What moved, per call: HIT pays the seller the covers; MISS refunds covers plus bonds; VOID refunds covers (v2: the full price). */
 function amount(s: Settlement) {
   const cover = s.coverHbar * s.buyers;
   if (!s.buyers) return c.noBuyers;
   if (s.result === "hit") return c.hitAmt(+cover.toFixed(2));
   if (s.result === "miss") return c.missAmt(+cover.toFixed(2));
+  // v2 calls (ids from 1000): the market hands its fee back too, so the buyer gets the full price back.
+  if (Number(s.callId ?? s.id) >= 1000) return c.voidFullAmt(+(s.priceHbar * s.buyers).toFixed(2));
   return c.voidAmt(+cover.toFixed(2));
 }
 

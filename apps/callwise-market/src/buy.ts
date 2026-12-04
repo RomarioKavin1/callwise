@@ -261,3 +261,35 @@ export async function findRefundOnMirror(mirror: MirrorFn, marketId: string, pay
   }
   return null;
 }
+
+/**
+ * VOID calls (no price move, or no Chainlink update during the hour): the contract returns each buyer's cover, and
+ * the market hands back its own fee (price - cover), so a flat hour costs the buyer nothing. v2 calls only.
+ * Idempotent: a send is recorded before it goes out, and re-sent only if the mirror shows no transfer after 180 s.
+ */
+export async function refundVoidFees(deps: BuyDeps, price: bigint, nowS = Math.floor(Date.now() / 1000)): Promise<number> {
+  let sent = 0;
+  for (const rec of Object.values(deps.store.state.calls)) {
+    if (rec.v !== 2 || !rec.settled || rec.outcome !== "void") continue;
+    const fee = price - BigInt(rec.coverPerBuyer);
+    if (fee <= 0n) continue;
+    for (let i = 0; i < rec.buyers.length; i++) {
+      const b = rec.buyers[i];
+      if (b.feeBackTx || !b.paymentTx || !/^0\.0\.\d+$/.test(b.account)) continue; // only x402 payers paid a fee
+      const memo = `callwise void fee back #${rec.id} ${b.paymentTx}`.slice(0, 100);
+      const after = (rec.settledAt ?? b.at) - 600;
+      const seen = await deps.findRefund(b.account, fee, memo, after);
+      let tx = seen;
+      if (!tx) {
+        if (b.feeBackSentAt && nowS - b.feeBackSentAt < REFUND_CONFIRM_S) continue; // sent; wait for the mirror
+        deps.store.update((s) => (s.calls[rec.id].buyers[i].feeBackSentAt = nowS));
+        tx = await deps.refund(b.account, fee, memo);
+        deps.trackFee("sdk", tx, "void fee back");
+        sent++;
+      }
+      deps.store.update((s) => (s.calls[rec.id].buyers[i].feeBackTx = tx!));
+      deps.books.book({ kind: "cost", what: `voidfee back call #${rec.id}`, amountTinybar: fee, counterparty: b.account, tx, callId: rec.id });
+    }
+  }
+  return sent;
+}

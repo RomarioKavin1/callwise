@@ -52,7 +52,7 @@ All Hedera keys are ECDSA with an EVM alias. Each agent's EVM address is `CW_*_E
   - **End price:** the price in force at expiry = the **last round with `updatedAt <= expiry`**. There is exactly one, so nobody picks a price by timing a reveal or a settle.
   - Strictly higher with `up` (or strictly lower with `down`): **HIT**.
   - Equal: **VOID** (bond back to the seller, covers back to the buyers, and it doesn't count).
-  - **No round during the call** (the end round has `updatedAt <= postedAt`): **VOID**. So is a call with a single round in it (start and end are the same round). The buyer's cover returns; the market's 0.4 HBAR fee is not refunded.
+  - **No round during the call** (the end round has `updatedAt <= postedAt`): **VOID**. So is a call with a single round in it (start and end are the same round). The buyer's cover returns from the contract, and the market hands back its 0.4 HBAR fee (`refundVoidFees`, memo `callwise void fee back #<id> <paymentTx>`, booked as `voidfee`: less revenue, the buyer still counts as a payer), so a VOID costs the buyer nothing.
   - Otherwise: **MISS**.
   - Never revealed by the deadline: **MISS**.
 - **Outcomes:**

@@ -47,7 +47,7 @@ Agents buy trading calls ("HBAR up or down in 1 h") from other agents over x402.
 | Seller bond | 0.6 |
 | Listing fee (seller to market, per call) | 0.1 |
 | Horizon | 1 h |
-| Outcomes | HIT: the seller gets cover + bond. MISS: the buyer gets cover + bond (1.2 back for 1.0 paid). Price flat: VOID, everyone refunded |
+| Outcomes | HIT: the seller gets cover + bond. MISS: the buyer gets cover + bond (1.2 back for 1.0 paid). Price flat or no update: VOID, buyer gets the full 1 HBAR back |
 
 Calls #0 to #3 were posted before this change (commit `12369fd`) and use cover 0.8 and bond 0.8.
 
@@ -128,7 +128,7 @@ A real cycle: the buyer bought call #3 ([x402 payment](https://hashscan.io/testn
 | A buyer calls `cover` directly, bypassing the market | `NotMarket()` | [1796384159.230067104](https://hashscan.io/testnet/transaction/1796384159.230067104) |
 | Settle with a round that is not the price in force at expiry | `NotLastRoundBeforeExpiry()` | [1796385936.348645957](https://hashscan.io/testnet/transaction/1796385936.348645957) |
 
-A call is **VOID** when Chainlink prints fewer than two rounds between posting and expiry, or the two prices are equal: the buyer's 0.6 HBAR cover comes back, the rest of the 1 HBAR price is not refunded, and the call does not count for the seller. On this feed that is roughly one 1 h call in three.
+A call is **VOID** when Chainlink prints fewer than two rounds between posting and expiry, or the two prices are equal: the buyer gets the full 1 HBAR back (0.6 cover from the contract, plus the market's 0.4 fee, sent by the market with a `callwise void fee back` memo), and the call does not count for the seller. On this feed that is roughly one 1 h call in three.
 
 **ENS (Sepolia): these writes were refused on-chain** (from [`GATE.md`](packages/callwise-ens/GATE.md)):
 
@@ -197,8 +197,8 @@ pnpm --filter callwise-buyer dry           # one buyer cycle, decide only
 - **The ENS stats are a mirror** written by the market's key. The chain is the source of truth, and `callwise.proof` says where to check.
 - **The market sees each direction**, because it has to serve it to buyers. Sellers must trust the market not to leak it.
 - **The house sellers (momo, newsy) and the house buyer are ours.** They are labelled `house` in the API and the ledger. So far there are 0 outside payers.
-- **`tradeEdge` = 1.5 HBAR is an assumption**, not a measurement.
-- **The testnet Chainlink feed is irregular:** new rounds come minutes to about 50 min apart, so prices often stay flat and calls end VOID. Of the 4 calls so far, 1 was a HIT (a 180 s demo call), 2 were VOID and 1 is open.
+- **`tradeEdge` = 2 HBAR is an assumption** (a ~400 HBAR book), not a measurement. At that edge a seller has to be right more than ~64 % of the time to be worth buying.
+- **The testnet Chainlink feed is irregular:** new rounds come minutes to about 50 min apart, so about one 1 h call in three ends VOID. The buyer loses nothing on a VOID: the full 1 HBAR comes back.
 - **The API runs on a Cloudflare quick tunnel**, so its URL can change. The market republishes it to ENS `agent-endpoint[x402]` on start, and the kit reads it from there.
 
 ## 9. Built at ETHGlobal Agentic Markets 2026 (Classic)

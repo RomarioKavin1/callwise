@@ -126,6 +126,11 @@ export function pnl(lines: LedgerLine[], knownHouse?: Set<string>): PnL {
       if (outside) outRev += a;
       else houseRev += a;
       if (key === "x402") payers.set(cp, { n: payer.n + 1, outside });
+    } else if (key === "voidfee") {
+      // The market's fee handed back on a VOID call: less revenue, but the buyer still bought (stays a payer).
+      rev -= a;
+      if (outside) outRev -= a;
+      else houseRev -= a;
     } else if (key === "refund") {
       rev -= a;
       refunded += a;

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { DEADLINE_SETTLE_S, PENDING_GRACE_S, REFUND_CONFIRM_S, completeBuy, coverSurelyFailed, findRefundOnMirror, recordPaid, refundMemo, retryRefunds, type BuyDeps } from "../src/buy.ts";
+import { DEADLINE_SETTLE_S, PENDING_GRACE_S, REFUND_CONFIRM_S, completeBuy, coverSurelyFailed, findRefundOnMirror, recordPaid, refundMemo, refundVoidFees, retryRefunds, type BuyDeps } from "../src/buy.ts";
 import { Books } from "../src/market.ts";
 import { Store, type CallRec } from "../src/store.ts";
 import type { LedgerLine } from "../src/ledger.ts";
@@ -256,6 +256,35 @@ describe("pending payments (fix 1c): settled, then a crash", () => {
     const { deps, store } = setup();
     store.state.payments["unparsed:1"] = { callId: "0", payer: "?", status: "pending", at: 1 };
     expect(await retryRefunds(deps)).toBe(0);
+    expect(deps.refund).not.toHaveBeenCalled();
+  });
+});
+
+describe("void fee back", () => {
+  const voidCall = (over: Partial<CallRec> = {}) => call("1001", { v: 2, settled: true, outcome: "void", settledAt: 1000, coverPerBuyer: "60000000", buyers: [{ account: "0.0.777", evm: EVM, paymentTx: "0.0.777@1.1", at: 900 }], ...over });
+  it("hands back price - cover once per x402 buyer, and books it as voidfee", async () => {
+    const { deps, store, lines } = setup();
+    store.state.calls["1001"] = voidCall();
+    expect(await refundVoidFees(deps, 100_000_000n, 2000)).toBe(1);
+    expect(deps.refund).toHaveBeenCalledWith("0.0.777", 40_000_000n, "callwise void fee back #1001 0.0.777@1.1");
+    expect(lines().map((l) => [l.kind, l.what.split(" ")[0], l.amountTinybar])).toEqual([["cost", "voidfee", "40000000"]]);
+    expect(await refundVoidFees(deps, 100_000_000n, 2000)).toBe(0); // idempotent
+    expect(deps.refund).toHaveBeenCalledTimes(1);
+  });
+  it("adopts a fee-back the mirror already shows instead of sending again", async () => {
+    const { deps, store } = setup({ findRefund: vi.fn(async () => "0.0.11720116-1-2") });
+    store.state.calls["1001"] = voidCall();
+    expect(await refundVoidFees(deps, 100_000_000n, 2000)).toBe(0);
+    expect(deps.refund).not.toHaveBeenCalled();
+    expect(store.state.calls["1001"].buyers[0].feeBackTx).toBe("0.0.11720116-1-2");
+  });
+  it("waits for the mirror after a send, skips v1, hits, and buyers without an x402 payment", async () => {
+    const { deps, store } = setup();
+    store.state.calls["1001"] = voidCall({ buyers: [{ account: "0.0.777", evm: EVM, paymentTx: "0.0.777@1.1", at: 900, feeBackSentAt: 1990 }] });
+    store.state.calls["5"] = voidCall({ id: "5", v: 1 });
+    store.state.calls["1002"] = voidCall({ id: "1002", outcome: "hit" });
+    store.state.calls["1003"] = voidCall({ id: "1003", buyers: [{ account: EVM, evm: EVM, paymentTx: "", at: 900 }] });
+    expect(await refundVoidFees(deps, 100_000_000n, 2000)).toBe(0);
     expect(deps.refund).not.toHaveBeenCalled();
   });
 });

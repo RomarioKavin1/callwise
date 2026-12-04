@@ -15,7 +15,7 @@ import { proofString, sellerRecord } from "./stats.ts";
 import { Store, type CallRec, type OutsideSeller } from "./store.ts";
 import { ensModule, invalidateEnsCache, writeSellerStats } from "./ens.ts";
 import { REGISTER_PER_DAY, isRejection, parseSealBody, registrationLimitHit, settledCallsWithBuyers, termsProblem, validateRegister, verifySeal, type Rejection } from "./outside.ts";
-import { completeBuy, findRefundOnMirror, recordPaid, retryRefunds, type BuyDeps } from "./buy.ts";
+import { completeBuy, findRefundOnMirror, recordPaid, refundVoidFees, retryRefunds, type BuyDeps } from "./buy.ts";
 import { resolveEvm, type Payment } from "./payer.ts";
 import { TESTNET } from "./config.ts";
 
@@ -649,6 +649,7 @@ export class CallwiseAgent {
         await step("ens cut-over", () => this.refreshEnsStats());
       }
       await step("refunds", () => retryRefunds(this.buyDeps()));
+      await step("void fees", () => refundVoidFees(this.buyDeps(), ECON.price));
       await step("withdraw", () => this.withdrawFees());
       await step("fees", () => this.books.bookFees((f) => (f.kind === "evm" ? evmTxFee(f.id) : sdkTxFee(f.id))));
       await step("flush", () => this.books.flush());

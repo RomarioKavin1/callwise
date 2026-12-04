@@ -86,10 +86,10 @@ so an agent can't drain the wallet. A seller's post counts its bond x 3 + listin
 - **Settlement is Chainlink's, and there is one price each end.** The start is the first Chainlink HBAR/USD round
   *after* the call was posted (so a seller can't lean on a stale price), the end is the round in force at expiry.
   The contract proves both rounds on-chain when the call settles, whoever settles it and whenever. `verify` shows
-  the rounds and prices it used, and the `Paid(you, amount)` event on a MISS (cover + bond) or VOID (cover).
+  the rounds and prices it used, and the `Paid(you, amount)` event on a MISS (cover + bond) or VOID (cover; the market's 0.4 fee comes back in a separate transfer).
   Until settlement the start shows as pending.
 - **No round between posting and expiry is a VOID.** The feed only prints on a 0.5 % move or its heartbeat, so a
-  quiet hour refunds your cover on-chain (the market keeps its 0.4 HBAR fee).
+  quiet hour refunds your cover on-chain, and the market sends its 0.4 HBAR fee back too: a VOID costs you nothing.
 - **The direction stays sealed until expiry.** The contract rejects a reveal before expiry, from anyone.
 - **An unrevealed call is a MISS.** If the seller never reveals, the contract pays the buyers.
 - **Old receipts still verify.** Calls with ids below 1000 live on the first contract (v1, `0.0.11720179`); `verify`
