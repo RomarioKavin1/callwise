@@ -115,6 +115,7 @@ export const commands: Record<string, Command> = {
     help: "pay 1 HBAR over x402, then check the call on-chain and save a receipt",
     async run([arg = "best"], { json }) {
       const acct = await K.loadAccount();
+      K.assertUnderCap(Number(K.KIT.maxPriceTinybar) / 1e8); // fail fast; purchase() checks again
       const m = await market("buy");
       const te = K.defaultTradeEdge();
       const { quote: q } = await K.quote(m, arg, te, acct.id);

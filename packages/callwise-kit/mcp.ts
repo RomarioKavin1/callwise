@@ -66,6 +66,7 @@ server.registerTool(
   async ({ callId }) => {
     try {
       const acct = await K.loadAccount();
+      K.assertUnderCap(Number(K.KIT.maxPriceTinybar) / 1e8);
       const m = await discover();
       const { quote: q } = await quote(m, callId, undefined, acct.id);
       if (!q) throw new Error(callId === "best" ? "no open call with a free slot right now" : `call ${callId} is not open, full, or already yours`);
