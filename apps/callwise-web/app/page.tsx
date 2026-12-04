@@ -2,10 +2,8 @@ import { Books } from "@/components/Books";
 import { Builders } from "@/components/Builders";
 import { CallBoard } from "@/components/CallBoard";
 import { EnsPanel } from "@/components/EnsPanel";
-import { HeroArt } from "@/components/HeroArt";
+import { Hero } from "@/components/HeroArt";
 import { HowItWorks } from "@/components/HowItWorks";
-import LiquidChrome from "@/components/reactbits/LiquidChrome";
-import { Pixel } from "@/components/Pixel";
 import { Proof } from "@/components/Proof";
 import { Receipts } from "@/components/Receipts";
 import { TopBar } from "@/components/TopBar";
@@ -17,7 +15,6 @@ import { readEns } from "@/lib/ens";
 // Re-fetch the API at most every 15 s (ENS reads are cached separately for 60 s).
 export const revalidate = 15;
 
-const h = content.hero;
 const f = content.footer;
 
 export default async function Home() {
@@ -36,46 +33,9 @@ export default async function Home() {
       <a href="#board" className="skip">
         Skip to the call board
       </a>
-      <TopBar source={anyDemo ? "demo" : "live"} />
+      <TopBar source={anyDemo ? "demo" : "live"} root={ens.root} />
       <main id="top">
-        <div className="stage">
-          <div className="stage-bg" aria-hidden="true">
-            <LiquidChrome
-              color="#cdd5ff"
-              speed={0.18}
-              amplitude={0.32}
-              exposure={1.05}
-              rippleStrength={1.2}
-            />
-          </div>
-          <section className="hero" aria-labelledby="hero-title">
-            <div className="hero-copy">
-              <h1 id="hero-title">
-                {h.title} <em>{h.titleEm}</em>
-              </h1>
-              <p className="hero-sub">{h.sub}</p>
-              <div className="hero-ctas">
-                <a href="#board" className="btn btn--lime">
-                  {h.ctaPrimary}
-                </a>
-                <a href="#builders" className="btn btn--ink">
-                  {h.ctaSecondary}
-                </a>
-              </div>
-              <ul className="hero-proof">
-                {h.proof.map((p) => (
-                  <li key={p.text}>
-                    <span className="hero-proof-icon" aria-hidden="true">
-                      <Pixel name={p.icon} />
-                    </span>
-                    {p.text}
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <HeroArt call={heroCall} />
-          </section>
-        </div>
+        <Hero call={heroCall} />
 
         <CallBoard
           sellers={board.sellers}
