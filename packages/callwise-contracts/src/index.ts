@@ -9,12 +9,20 @@
  */
 import { AbiCoder, Contract, keccak256, type ContractRunner } from "ethers";
 import testnet from "../deployments/testnet.json" with { type: "json" };
+import testnetV1 from "../deployments/testnet-v1.json" with { type: "json" };
 import { CALL_ESCROW_ABI } from "./abi.ts";
+import { CALL_ESCROW_V1_ABI } from "./abi-v1.ts";
 import { TESTNET } from "./constants.ts";
 
-export { CALL_ESCROW_ABI, TESTNET };
+export { CALL_ESCROW_ABI, CALL_ESCROW_V1_ABI, TESTNET };
+
+/** v2 call ids start here; every smaller id is a v1 call (contract 0.0.11720179). */
+export const FIRST_CALL_ID = 1000n;
+export const isV1CallId = (id: bigint | number | string) => BigInt(id) < FIRST_CALL_ID;
 
 export interface Deployment {
+  /** 1 = the first CallEscrow (ids 0..999), 2 = the current one (ids from 1000). */
+  version: 1 | 2;
   network: "testnet";
   chainId: number;
   address: string;
@@ -25,19 +33,33 @@ export interface Deployment {
   feed: string;
   market: string;
   listingFee: string; // tinybar
+  /** v2: the smallest bondPerBuyer `postCall` accepts (tinybar). */
+  minBond?: string;
+  firstCallId: number;
   deployedAt?: string;
+  /** Earlier deployments, newest last (their full records live next to this file). */
+  previous?: { version: number; address: string; contractId: string; deployTx: string; deployTxLink?: string; deployedAt?: string; file: string }[];
   abi: unknown[];
 }
 
 
+/** The current deployment (CallEscrow v2). */
 export function loadDeployment(network: "testnet" = "testnet"): Deployment {
   if (network !== "testnet") throw new Error("callwise-contracts: testnet only");
   return testnet as Deployment;
 }
 
-/** An ethers Contract bound to the deployed CallEscrow. */
+/** The first deployment (CallEscrow v1). History only: its calls are ids 0..999. */
+export function loadDeploymentV1(): Deployment {
+  return testnetV1 as Deployment;
+}
+
+/** The deployment a call id belongs to. */
+export const deploymentOf = (id: bigint | number | string): Deployment => (isV1CallId(id) ? loadDeploymentV1() : loadDeployment());
+
+/** An ethers Contract bound to the deployed CallEscrow (v2, or v1 when given the v1 deployment). */
 export function callEscrow(runner?: ContractRunner | null, d: Deployment = loadDeployment()): Contract {
-  return new Contract(d.address, CALL_ESCROW_ABI, runner ?? null);
+  return new Contract(d.address, d.version === 1 ? CALL_ESCROW_V1_ABI : CALL_ESCROW_ABI, runner ?? null);
 }
 
 // ------------------------------------------------------------------ units
@@ -104,9 +126,14 @@ export interface Call {
   outcome: Outcome;
   coverPerBuyer: bigint; // tinybar
   bondPerBuyer: bigint; // tinybar
+  /**
+   * v2: the first round after `postedAt`, set at settlement (0 while open, for a VOID with no round during the call,
+   * and for a MISS by no reveal). v1: the round in force at posting.
+   */
   startRound: bigint;
   startPrice: bigint; // Chainlink HBAR/USD, 8 dp
-  endRound: bigint; // 0 when MISS by no reveal
+  /** The price in force at expiry (v2). 0 while open and when MISS by no reveal. */
+  endRound: bigint;
   endPrice: bigint;
   buyers: string[];
 }

@@ -6,7 +6,8 @@
   "main": "src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./deployments/testnet.json": "./deployments/testnet.json"
+    "./deployments/testnet.json": "./deployments/testnet.json",
+    "./deployments/testnet-v1.json": "./deployments/testnet-v1.json"
   },
   "scripts": {
     "build": "cd contracts && forge build && cd .. && tsx scripts/gen-abi.ts",

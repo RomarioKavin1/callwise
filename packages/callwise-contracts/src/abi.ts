@@ -17,6 +17,11 @@ export const CALL_ESCROW_ABI = [
         "name": "listingFee_",
         "type": "uint256",
         "internalType": "uint256"
+      },
+      {
+        "name": "minBond_",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "stateMutability": "nonpayable"
@@ -36,6 +41,19 @@ export const CALL_ESCROW_ABI = [
   },
   {
     "type": "function",
+    "name": "FIRST_CALL_ID",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "MAX_BUYERS",
     "inputs": [],
     "outputs": [
@@ -43,6 +61,32 @@ export const CALL_ESCROW_ABI = [
         "name": "",
         "type": "uint8",
         "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "MIN_HORIZON",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint32",
+        "internalType": "uint32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "PAYOUT_GAS",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "stateMutability": "view"
@@ -309,6 +353,32 @@ export const CALL_ESCROW_ABI = [
   },
   {
     "type": "function",
+    "name": "minBond",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "nextCallId",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "owed",
     "inputs": [
       {
@@ -447,22 +517,14 @@ export const CALL_ESCROW_ABI = [
         "internalType": "uint256"
       },
       {
-        "name": "roundId",
+        "name": "startRoundId",
         "type": "uint80",
         "internalType": "uint80"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "settleAtLatest",
-    "inputs": [
+      },
       {
-        "name": "id",
-        "type": "uint256",
-        "internalType": "uint256"
+        "name": "endRoundId",
+        "type": "uint80",
+        "internalType": "uint80"
       }
     ],
     "outputs": [],
@@ -593,6 +655,12 @@ export const CALL_ESCROW_ABI = [
         "internalType": "uint32"
       },
       {
+        "name": "postedAt",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
+      },
+      {
         "name": "expiry",
         "type": "uint64",
         "indexed": false,
@@ -615,18 +683,6 @@ export const CALL_ESCROW_ABI = [
         "type": "uint8",
         "indexed": false,
         "internalType": "uint8"
-      },
-      {
-        "name": "startRound",
-        "type": "uint80",
-        "indexed": false,
-        "internalType": "uint80"
-      },
-      {
-        "name": "startPrice",
-        "type": "int256",
-        "indexed": false,
-        "internalType": "int256"
       }
     ],
     "anonymous": false
@@ -665,6 +721,18 @@ export const CALL_ESCROW_ABI = [
         "type": "uint8",
         "indexed": false,
         "internalType": "enum CallEscrow.Outcome"
+      },
+      {
+        "name": "startRound",
+        "type": "uint80",
+        "indexed": false,
+        "internalType": "uint80"
+      },
+      {
+        "name": "startPrice",
+        "type": "int256",
+        "indexed": false,
+        "internalType": "int256"
       },
       {
         "name": "endRound",
@@ -708,15 +776,53 @@ export const CALL_ESCROW_ABI = [
   },
   {
     "type": "error",
+    "name": "EndRoundAfterExpiry",
+    "inputs": [
+      {
+        "name": "updatedAt",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "EndRoundWrongPhase",
+    "inputs": [
+      {
+        "name": "laterPhaseFirstRound",
+        "type": "uint80",
+        "internalType": "uint80"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "Full",
     "inputs": []
   },
   {
     "type": "error",
-    "name": "NotFirstRound",
+    "name": "GasTooLow",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "NotFirstRoundAfterPost",
     "inputs": [
       {
         "name": "prevUpdatedAt",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "NotLastRoundBeforeExpiry",
+    "inputs": [
+      {
+        "name": "nextUpdatedAt",
         "type": "uint256",
         "internalType": "uint256"
       }
@@ -739,7 +845,18 @@ export const CALL_ESCROW_ABI = [
   },
   {
     "type": "error",
-    "name": "RoundTooEarly",
+    "name": "RoundMissing",
+    "inputs": [
+      {
+        "name": "roundId",
+        "type": "uint80",
+        "internalType": "uint80"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "StartRoundNotAfterPost",
     "inputs": [
       {
         "name": "updatedAt",
@@ -750,6 +867,11 @@ export const CALL_ESCROW_ABI = [
   },
   {
     "type": "error",
+    "name": "StartRoundWrongPhase",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "TransferFailed",
     "inputs": []
   },
@@ -757,16 +879,5 @@ export const CALL_ESCROW_ABI = [
     "type": "error",
     "name": "UnknownCall",
     "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "UseRoundProof",
-    "inputs": [
-      {
-        "name": "latestUpdatedAt",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ]
   }
 ] as const;

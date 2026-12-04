@@ -1,15 +1,29 @@
 {
+  "version": 2,
   "network": "testnet",
   "chainId": 296,
-  "address": "0x62d62c85678A7538A1ed234967983c344238538F",
-  "contractId": "0.0.11720179",
-  "deployTx": "0x3c06cc19c6c2465aebf3f03e5a6d5a089b889de3e696c0e5b0ae14cf0d4d8f3e",
-  "deployTxLink": "https://hashscan.io/testnet/transaction/1796339073.501901117",
+  "address": "0x28cba10ee0E2F0f521E045dF1a4A4FD147E43941",
+  "contractId": "0.0.11727824",
+  "deployTx": "0xd77ff0161e891078ef68720daf29759fd38db2311daf46db60fd4bd6f8088d90",
+  "deployTxLink": "https://hashscan.io/testnet/transaction/1796383943.040556104",
   "deployer": "0x71867178051a4d318b85F1Ab7ab918dE9937C043",
   "feed": "0x59bC155EB6c6C415fE43255aF66EcF0523c92B4a",
   "market": "0x01952D37239FE529306Dd686F3759CEf60c59C8E",
   "listingFee": "10000000",
-  "deployedAt": "2026-12-03T23:04:40.501Z",
+  "minBond": "60000000",
+  "firstCallId": 1000,
+  "deployedAt": "2026-12-04T11:32:30.079Z",
+  "previous": [
+    {
+      "version": 1,
+      "address": "0x62d62c85678A7538A1ed234967983c344238538F",
+      "contractId": "0.0.11720179",
+      "deployTx": "0x3c06cc19c6c2465aebf3f03e5a6d5a089b889de3e696c0e5b0ae14cf0d4d8f3e",
+      "deployTxLink": "https://hashscan.io/testnet/transaction/1796339073.501901117",
+      "deployedAt": "2026-12-03T23:04:40.501Z",
+      "file": "testnet-v1.json"
+    }
+  ],
   "abi": [
     {
       "type": "constructor",
@@ -26,6 +40,11 @@
         },
         {
           "name": "listingFee_",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "minBond_",
           "type": "uint256",
           "internalType": "uint256"
         }
@@ -47,6 +66,19 @@
     },
     {
       "type": "function",
+      "name": "FIRST_CALL_ID",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
       "name": "MAX_BUYERS",
       "inputs": [],
       "outputs": [
@@ -54,6 +86,32 @@
           "name": "",
           "type": "uint8",
           "internalType": "uint8"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
+      "name": "MIN_HORIZON",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint32",
+          "internalType": "uint32"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
+      "name": "PAYOUT_GAS",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256",
+          "internalType": "uint256"
         }
       ],
       "stateMutability": "view"
@@ -320,6 +378,32 @@
     },
     {
       "type": "function",
+      "name": "minBond",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
+      "name": "nextCallId",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
       "name": "owed",
       "inputs": [
         {
@@ -458,22 +542,14 @@
           "internalType": "uint256"
         },
         {
-          "name": "roundId",
+          "name": "startRoundId",
           "type": "uint80",
           "internalType": "uint80"
-        }
-      ],
-      "outputs": [],
-      "stateMutability": "nonpayable"
-    },
-    {
-      "type": "function",
-      "name": "settleAtLatest",
-      "inputs": [
+        },
         {
-          "name": "id",
-          "type": "uint256",
-          "internalType": "uint256"
+          "name": "endRoundId",
+          "type": "uint80",
+          "internalType": "uint80"
         }
       ],
       "outputs": [],
@@ -604,6 +680,12 @@
           "internalType": "uint32"
         },
         {
+          "name": "postedAt",
+          "type": "uint64",
+          "indexed": false,
+          "internalType": "uint64"
+        },
+        {
           "name": "expiry",
           "type": "uint64",
           "indexed": false,
@@ -626,18 +708,6 @@
           "type": "uint8",
           "indexed": false,
           "internalType": "uint8"
-        },
-        {
-          "name": "startRound",
-          "type": "uint80",
-          "indexed": false,
-          "internalType": "uint80"
-        },
-        {
-          "name": "startPrice",
-          "type": "int256",
-          "indexed": false,
-          "internalType": "int256"
         }
       ],
       "anonymous": false
@@ -676,6 +746,18 @@
           "type": "uint8",
           "indexed": false,
           "internalType": "enum CallEscrow.Outcome"
+        },
+        {
+          "name": "startRound",
+          "type": "uint80",
+          "indexed": false,
+          "internalType": "uint80"
+        },
+        {
+          "name": "startPrice",
+          "type": "int256",
+          "indexed": false,
+          "internalType": "int256"
         },
         {
           "name": "endRound",
@@ -719,15 +801,53 @@
     },
     {
       "type": "error",
+      "name": "EndRoundAfterExpiry",
+      "inputs": [
+        {
+          "name": "updatedAt",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ]
+    },
+    {
+      "type": "error",
+      "name": "EndRoundWrongPhase",
+      "inputs": [
+        {
+          "name": "laterPhaseFirstRound",
+          "type": "uint80",
+          "internalType": "uint80"
+        }
+      ]
+    },
+    {
+      "type": "error",
       "name": "Full",
       "inputs": []
     },
     {
       "type": "error",
-      "name": "NotFirstRound",
+      "name": "GasTooLow",
+      "inputs": []
+    },
+    {
+      "type": "error",
+      "name": "NotFirstRoundAfterPost",
       "inputs": [
         {
           "name": "prevUpdatedAt",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ]
+    },
+    {
+      "type": "error",
+      "name": "NotLastRoundBeforeExpiry",
+      "inputs": [
+        {
+          "name": "nextUpdatedAt",
           "type": "uint256",
           "internalType": "uint256"
         }
@@ -750,7 +870,18 @@
     },
     {
       "type": "error",
-      "name": "RoundTooEarly",
+      "name": "RoundMissing",
+      "inputs": [
+        {
+          "name": "roundId",
+          "type": "uint80",
+          "internalType": "uint80"
+        }
+      ]
+    },
+    {
+      "type": "error",
+      "name": "StartRoundNotAfterPost",
       "inputs": [
         {
           "name": "updatedAt",
@@ -761,6 +892,11 @@
     },
     {
       "type": "error",
+      "name": "StartRoundWrongPhase",
+      "inputs": []
+    },
+    {
+      "type": "error",
       "name": "TransferFailed",
       "inputs": []
     },
@@ -768,17 +904,6 @@
       "type": "error",
       "name": "UnknownCall",
       "inputs": []
-    },
-    {
-      "type": "error",
-      "name": "UseRoundProof",
-      "inputs": [
-        {
-          "name": "latestUpdatedAt",
-          "type": "uint256",
-          "internalType": "uint256"
-        }
-      ]
     }
   ]
 }
