@@ -3,13 +3,13 @@
 //   on-chain checks -> receipt.
 // The reservation is released only if nothing was signed, or the market's refund is proven on the mirror node.
 import { KIT } from "./config.ts";
-import { BuyError, buyCall, paymentLink, refundProven, type BuyResult } from "./buy.ts";
+import { BUY_FEE_HEADROOM_HBAR, BuyError, buyCall, payToAnchorProblem, paymentLink, refundProven, type BuyResult } from "./buy.ts";
 import { DEFAULT_CONTRACT, contractIdFromEns, contractRef, type ContractRef } from "./chain.ts";
 import type { Market } from "./market.ts";
 import { SELL_TERMS, hbarToTinybar, loadCalls, postCall, type PostResult, type SellCtx } from "./sell.ts";
 import { confirmSpend, releaseSpend, reserveSpend, saveReceipt, type Receipt } from "./store.ts";
 import { verifyCall, type Check, type VerifyReport } from "./verify.ts";
-import { completeWallet, loadAccount, type Account } from "./wallet.ts";
+import { assertFunds, completeWallet, loadAccount, type Account } from "./wallet.ts";
 
 /** The contract the kit trusts: ENS `callwise.contract` on the root, else the kit's built-in testnet deployment. */
 export async function trustedContract(m: Market | null): Promise<{ contract: ContractRef; source: string }> {
@@ -40,8 +40,8 @@ export async function cappedPayment<T>(
   try {
     r = await pay((amt) => (signed = amt));
   } catch (e) {
-    if (signed === null) {
-      releaseSpend(res); // nothing was signed: nothing can have been paid
+    if (signed === null || (e instanceof BuyError && e.rejectedBeforeSettlement)) {
+      releaseSpend(res); // nothing was signed, or the facilitator refused it before submitting: nothing was paid
       throw e;
     }
     const refunded = await prove(e, signed).catch(() => false);
@@ -53,9 +53,21 @@ export async function cappedPayment<T>(
   return r;
 }
 
-export async function purchase(m: Market, callId: string, opts: { account?: Account; log?: (s: string) => void; waitPaymentLinkMs?: number; deps?: Partial<PurchaseDeps> } = {}): Promise<Purchase> {
+/** HBAR a buy needs in the wallet: the price (at most the kit's cap) plus fee headroom. */
+export const buyNeedHbar = () => Number(KIT.maxPriceTinybar) / 1e8 + BUY_FEE_HEADROOM_HBAR;
+
+/** Before paying: is there enough HBAR for a buy? ("wallet has X HBAR; a buy needs about Y. Fund <account> and retry") */
+export const assertBuyFunds = (account: string, balance?: (id: string) => Promise<number | null>) => assertFunds(account, buyNeedHbar(), "a buy", balance);
+
+/**
+ * `trustApi`: pay a market found through CALLWISE_API even though nothing (no ENS callwise.payTo, no CALLWISE_PAYTO)
+ * says which account it should be paid to.
+ */
+export async function purchase(m: Market, callId: string, opts: { account?: Account; log?: (s: string) => void; waitPaymentLinkMs?: number; deps?: Partial<PurchaseDeps>; trustApi?: boolean } = {}): Promise<Purchase> {
   const log = opts.log ?? (() => {});
   const deps: PurchaseDeps = { buyCall, refundProven, ...opts.deps };
+  const anchor = payToAnchorProblem(m, opts.trustApi);
+  if (anchor) throw new Error(`refusing to pay: ${anchor}`);
   const acct = opts.account ?? (await loadAccount());
   const maxHbar = Number(KIT.maxPriceTinybar) / 1e8;
 

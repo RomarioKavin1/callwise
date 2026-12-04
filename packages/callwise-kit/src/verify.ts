@@ -48,6 +48,12 @@ const WEEK = 7 * 24 * 3600 - 60;
 const mirrorTxId = (tx: string) => (tx.includes("@") ? tx.replace("@", "-").replace(/\.(\d+)$/, "-$1") : tx);
 const evmTx = (tx: string | null | undefined) => (tx && /^0x[0-9a-f]{64}$/i.test(tx) ? tx : null);
 
+/** getCall reverted (UnknownCall): the id is past the contract's last call. */
+export function isUnknownCall(e: unknown): boolean {
+  const err = e as { code?: string; revert?: { name?: string }; shortMessage?: string; message?: string };
+  return err?.code === "CALL_EXCEPTION" || err?.revert?.name === "UnknownCall" || /UnknownCall|execution reverted/.test(`${err?.shortMessage ?? ""} ${err?.message ?? ""}`);
+}
+
 /** The commit check on its own: does (seller, up, salt) hash to the on-chain commit? */
 export function checkCommit(onchain: Pick<OnchainCall, "seller" | "commit">, sold: { up: boolean; salt: string | null | undefined }): Check {
   if (!sold.salt) return { id: "commit", ok: null, label: "sealed call matches what you got", detail: "the market did not give you the salt; this becomes checkable at the reveal" };
@@ -124,7 +130,13 @@ export async function verifyCall(callId: string, o: VerifyOptions = {}): Promise
   const paymentTx = o.paymentTx ?? o.receipt?.paymentTx ?? null;
   const t = nowS();
 
-  let c = await chain.getCall(String(callId));
+  let c: OnchainCall;
+  try {
+    c = await chain.getCall(String(callId));
+  } catch (e) {
+    if (isUnknownCall(e)) throw new Error(`no call #${callId} on CallEscrow v1 or v2`);
+    throw e;
+  }
   const checks: Check[] = [];
 
   if (sold) {
@@ -152,7 +164,7 @@ export async function verifyCall(callId: string, o: VerifyOptions = {}): Promise
         id: "cover",
         ok: cov.log ? ok : isB ? null : false,
         label: ok ? `your ${hbar(c.coverPerBuyer)} HBAR cover ${c.outcome === "OPEN" ? "is" : "was"} escrowed in the contract` : cov.log ? "the escrowed cover is not the call's coverPerBuyer" : "no Covered event found for you yet",
-        detail: cov.log ? `Covered(${c.id}, you, ${amt} tinybar) via ${cov.where}` : cov.where,
+        detail: cov.log ? `Covered(${c.id}, you, ${hbar(amt!)} HBAR) via ${cov.where}` : cov.where,
       });
     }
   }
@@ -240,7 +252,7 @@ const mark = (ok: boolean | null) => (ok === true ? "✓" : ok === false ? "✗"
 /** Human-readable checklist. */
 export function formatReport(r: VerifyReport): string {
   const L: string[] = [];
-  const dir = r.up === null ? (r.sold ? `${r.sold.up ? "UP" : "DOWN"} (sold; not yet revealed)` : "sealed") : r.up ? "UP" : "DOWN";
+  const dir = r.up === null ? (r.sold ? `${r.sold.up ? "UP" : "DOWN"} (sold; not yet revealed)` : "direction hidden until reveal") : r.up ? "UP" : "DOWN";
   L.push(`call #${r.callId}  ${dir}  state: ${r.state}${r.outcome !== "OPEN" ? `  outcome: ${r.outcome}` : ""}`);
   for (const c of r.checks) L.push(`  ${mark(c.ok)} ${c.label}${c.detail ? `\n      ${c.detail}` : ""}`);
   if (r.start) L.push(`  start  HBAR/USD ${r.start.price}  Chainlink round ${roundLabel(r.start.round)}${r.version === 2 ? "  (first round after posting)" : ""}`);

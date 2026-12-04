@@ -10,7 +10,7 @@
 import { AccountId, Client, Hbar, PrivateKey, TransferTransaction } from "@x402/hedera";
 import { parseKey } from "./buy.ts";
 import { existsSync, statSync } from "node:fs";
-import { KIT, hashscan } from "./config.ts";
+import { KIT, RUN, hashscan } from "./config.ts";
 import { kitPath, readJson, writePrivateJson } from "./store.ts";
 
 export type WalletFile = { v: 1; type: "ECDSA_SECP256K1"; network: "testnet"; evm: string; privateKey: string; accountId?: string; createdAt: string };
@@ -82,7 +82,7 @@ export async function walletStatus(): Promise<WalletStatus | null> {
  */
 export async function completeWallet(): Promise<{ txId: string; link: string } | null> {
   const st = await walletStatus();
-  if (!st) throw new Error("no wallet: run `callwise wallet new`");
+  if (!st) throw new Error(`no wallet: run \`${RUN} wallet new\``);
   if (!st.accountId) throw new Error(`no Hedera account at ${st.evm} yet: send it a few testnet HBAR first`);
   if (!st.hollow) return null;
   const w = readWallet()!;
@@ -105,7 +105,7 @@ export async function completeWallet(): Promise<{ txId: string; link: string } |
  * The buyer's account: env HEDERA_ACCOUNT_ID + HEDERA_PRIVATE_KEY if set, else ~/.callwise/wallet.json,
  * else a clear error. `evm` is the account's EVM address (its alias if it has one).
  */
-export async function loadAccount(env: NodeJS.ProcessEnv = process.env, opts: { resolve?: boolean } = {}): Promise<Account> {
+export async function loadAccount(env: NodeJS.ProcessEnv = process.env, opts: { resolve?: boolean; role?: "buyer" | "seller" } = {}): Promise<Account> {
   const resolve = opts.resolve ?? true;
   const id = env.HEDERA_ACCOUNT_ID?.trim();
   const key = env.HEDERA_PRIVATE_KEY?.trim();
@@ -121,14 +121,34 @@ export async function loadAccount(env: NodeJS.ProcessEnv = process.env, opts: { 
     return { id, key, evm: evm.toLowerCase(), source: "env" };
   }
   const w = readWallet();
-  if (!w) throw new Error("no buyer account: run `callwise wallet new` (a local key you fund with a few testnet HBAR), or set HEDERA_ACCOUNT_ID and HEDERA_PRIVATE_KEY");
+  if (!w) throw new Error(`no ${opts.role ?? "buyer"} account: run \`${RUN} wallet new\` (a local key you fund with a few testnet HBAR), or set HEDERA_ACCOUNT_ID and HEDERA_PRIVATE_KEY`);
   let accountId = w.accountId ?? null;
   if (!accountId && resolve) {
     accountId = (await mirrorAccount(w.evm))?.account ?? null;
     if (accountId) writePrivateJson(walletPath(), { ...w, accountId });
   }
-  if (!accountId) throw new Error(`your wallet ${w.evm} has no Hedera account yet: send it a few testnet HBAR from your own wallet, then run \`callwise wallet\``);
+  if (!accountId) throw new Error(`your wallet ${w.evm} has no Hedera account yet: send it a few testnet HBAR from your own wallet, then run \`${RUN} wallet\``);
   return { id: accountId, key: w.privateKey, evm: w.evm.toLowerCase(), source: "wallet" };
+}
+
+/** An account's HBAR balance from the mirror node; null when it can't be read (never blocks on a mirror outage). */
+export async function balanceHbar(idOrEvm: string): Promise<number | null> {
+  const a = await mirrorAccount(idOrEvm).catch(() => null);
+  return a ? (a.balance?.balance ?? 0) / 1e8 : null;
+}
+
+const fmtHbar = (x: number) => String(Math.round(x * 1e4) / 1e4);
+
+/** "wallet has X HBAR; <what> needs about Y. Fund <account> and retry", or null when the balance is enough or unknown. */
+export function fundsProblem(haveHbar: number | null, needHbar: number, account: string, what: string): string | null {
+  if (haveHbar === null || haveHbar + 1e-9 >= needHbar) return null;
+  return `wallet has ${fmtHbar(haveHbar)} HBAR; ${what} needs about ${fmtHbar(needHbar)}. Fund ${account} and retry`;
+}
+
+/** Throw the funding hint when `account` holds less than `needHbar` (per the mirror node). */
+export async function assertFunds(account: string, needHbar: number, what: string, balance: (id: string) => Promise<number | null> = balanceHbar): Promise<void> {
+  const bad = fundsProblem(await balance(account), needHbar, account, what);
+  if (bad) throw new Error(bad);
 }
 
 export const FUND_HELP =

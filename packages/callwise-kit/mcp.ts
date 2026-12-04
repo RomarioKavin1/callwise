@@ -1,16 +1,20 @@
 // Callwise kit as a stdio MCP server. Buyer: list_sellers, quote, buy_call, verify_call, wallet_status.
 // Seller: post_call, reveal_calls, my_calls, register_seller.
+// .env: only ~/.callwise/.env (CALLWISE_HOME/.env) is loaded, never one in the folder the client starts us in, so a
+// stray .env can't swap the wallet. Put credentials in the client's MCP config env, or use the local wallet.
 // stdout is the MCP channel: everything else goes to stderr. Keys (env or ~/.callwise/wallet.json) are never echoed.
 // buy_call and post_call respect the CALLWISE_MAX_SPEND cap (HBAR per rolling 24 h), so an agent cannot drain the
 // wallet. The cap comes from the env by design: whoever configures the MCP client sets it.
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import dotenv from "dotenv";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 
-dotenv.config({ path: [join(process.cwd(), ".env"), join(dirname(fileURLToPath(import.meta.url)), ".env")], quiet: true });
+const homeEnv = join(process.env.CALLWISE_HOME || join(process.env.HOME || homedir(), ".callwise"), ".env");
+if (existsSync(homeEnv)) dotenv.config({ path: homeEnv, quiet: true });
 const K = await import("./src/index.ts");
 const { breakEvenP, defaultTradeEdge, discover, listSellers, quote, readEns } = K;
 const sell = await import("./src/sell.ts");
@@ -51,8 +55,11 @@ server.registerTool(
     try {
       const te = tradeEdge ?? defaultTradeEdge();
       const m = await discover();
-      const r = await quote(m, callId, te, process.env.HEDERA_ACCOUNT_ID || K.readWallet()?.accountId);
-      return text({ market: m.api, tradeEdge: te, breakEvenP: breakEvenP(te), chosen: r.quote, open: r.ranked });
+      const me = process.env.HEDERA_ACCOUNT_ID ? await K.loadAccount().catch(() => null) : null;
+      const w = me ? null : K.readWallet();
+      const r = await quote(m, callId, te, { id: me?.id ?? w?.accountId, evm: me?.evm ?? w?.evm });
+      if (r.problem) throw new Error(r.problem);
+      return text({ market: m.api, tradeEdge: te, breakEvenP: breakEvenP(te), chosen: r.quote, open: r.ranked, ...(r.quote ? {} : { note: "no positive-EV call right now" }) });
     } catch (e) {
       return fail(e);
     }
@@ -63,16 +70,23 @@ server.registerTool(
   "buy_call",
   {
     description:
-      "Buy one Callwise call: pays 1 HBAR over x402 on Hedera testnet (from HEDERA_ACCOUNT_ID, else the local wallet), then checks it on-chain: the direction you got matches the commit sealed before you paid, you are a recorded buyer, your cover is escrowed. Saves a receipt. Refuses past the CALLWISE_MAX_SPEND cap (HBAR per 24 h). Spends real testnet HBAR.",
+      "Buy one Callwise call: pays 1 HBAR over x402 on Hedera testnet (from HEDERA_ACCOUNT_ID, else the local wallet), then checks it on-chain: the direction you got matches the commit sealed before you paid, you are a recorded buyer, your cover is escrowed. Saves a receipt. 'best' buys only a positive-EV call (none: nothing is bought). Refuses past the CALLWISE_MAX_SPEND cap (HBAR per 24 h), on a wallet with less than about 1.05 HBAR, and on your own calls. Spends real testnet HBAR.",
     inputSchema: { callId: z.string().default("best").describe("A call id, or 'best'") },
   },
   async ({ callId }) => {
     try {
+      const id = callId === "best" ? null : K.parseCallId(callId);
       const acct = await K.loadAccount();
+      if (id && K.loadReceipts().some((r) => r.callId === id && r.buyerAccount === acct.id)) throw new Error(`you already hold #${id} — use verify_call ${id}`);
       K.assertUnderCap(Number(K.KIT.maxPriceTinybar) / 1e8);
       const m = await discover();
-      const { quote: q } = await quote(m, callId, undefined, acct.id);
-      if (!q) throw new Error(callId === "best" ? "no open call with a free slot right now" : `call ${callId} is not open, full, or already yours`);
+      // CALLWISE_TRUST_API=1 (set by whoever configures the MCP client, never by the agent) stands in for --trust-api.
+      const anchor = K.payToAnchorProblem(m);
+      if (anchor) throw new Error(`refusing to pay: ${anchor.replace("or pass --trust-api", "or set CALLWISE_TRUST_API=1 in the MCP config")}`);
+      const { quote: q, problem } = await quote(m, callId, undefined, { id: acct.id, evm: acct.evm });
+      if (problem) throw new Error(problem);
+      if (!q) return text({ bought: null, reason: `no positive-EV call right now; ${K.CADENCE}` });
+      await K.assertBuyFunds(acct.id);
       const p = await K.purchase(m, q.callId, { account: acct, log: (s) => console.error(s) });
       return text({ ...p.result, quote: q, checks: p.report.checks, allChecksPassed: K.allPassed(p.report), receiptSaved: K.kitPath("receipts.json"), spend: { last24hHbar: K.spentLast24h().hbar, capHbar: K.spendCap() } });
     } catch (e) {
@@ -90,6 +104,7 @@ server.registerTool(
   },
   async ({ callId }) => {
     try {
+      if (callId) callId = K.parseCallId(callId);
       const rcs = callId ? [K.findReceipt(callId)] : K.loadReceipts();
       const reports = [];
       for (const rc of rcs) {
@@ -121,7 +136,7 @@ server.registerTool(
         wallet: st,
         activeCredentials: envId ? { source: "env", accountId: envId } : st ? { source: "wallet", accountId: st.accountId } : null,
         spend: { last24hHbar: K.spentLast24h().hbar, capHbar: K.spendCap() },
-        ...(st || envId ? {} : { next: "run `npx tsx cli.ts wallet new` and fund the address it prints" }),
+        ...(st || envId ? {} : { next: `run \`${K.RUN} wallet new\` in the kit folder and fund the address it prints` }),
       });
     } catch (e) {
       return fail(e);
@@ -135,7 +150,7 @@ server.registerTool(
   "post_call",
   {
     description:
-      "Sell a Callwise call: post a sealed HBAR/USD up-or-down call on the CallEscrow contract from HEDERA_ACCOUNT_ID, locking bond x 3 buyer slots + a 0.1 HBAR listing fee (about 1.9 HBAR at the default bond; counts against CALLWISE_MAX_SPEND), then hand the market the secret so buyers can buy it. HIT: you earn each buyer's 0.6 HBAR cover. MISS: each buyer gets cover + your bond per buyer. The secret is saved to ~/.callwise/seller-calls.json first. Spends real testnet HBAR.",
+      "Sell a Callwise call: post a sealed HBAR/USD up-or-down call on the CallEscrow contract from HEDERA_ACCOUNT_ID, locking bond x 3 buyer slots + a 0.1 HBAR listing fee (1.9 HBAR at the default bond; counts against CALLWISE_MAX_SPEND) plus about 0.5 HBAR gas, so the wallet needs about 2.4 HBAR (it is checked first), then hand the market the secret so buyers can buy it. After expiry, reveal with reveal_calls; if you don't, the market reveals for you about a minute after expiry when the call has buyers. HIT: you earn each buyer's 0.6 HBAR cover. MISS: each buyer gets cover + your bond per buyer. The secret is saved to ~/.callwise/seller-calls.json first. Spends real testnet HBAR.",
     inputSchema: {
       direction: z.enum(["up", "down"]).describe("Your call: HBAR/USD higher (up) or lower (down) than now at expiry (1 h)"),
       bond: z.number().min(0.6).max(10).optional().describe("Bond per buyer in HBAR (default 0.6, the minimum); a bigger bond means you lose more when wrong"),
@@ -157,14 +172,15 @@ server.registerTool(
   "reveal_calls",
   {
     description:
-      "Reveal your expired, unrevealed Callwise calls on-chain (from the local secrets file), then settle the ones that can be settled. Do this after expiry (the contract rejects a reveal before expiry): an unrevealed call becomes a MISS at expiry + 30 min. Settling proves two Chainlink rounds on-chain: the first round after the call was posted (start) and the round in force at expiry (end); no round in between is a VOID. The market only settles calls that have buyers, so a call nobody bought must be settled here. Also retries sealing calls the market has not received yet.",
+      "Reveal your expired, unrevealed Callwise calls on-chain (from the local secrets file), then settle the ones that can be settled. Calls on the retired CallEscrow v1 (ids below 1000) are revealed and settled on v1. Do this after expiry (the contract rejects a reveal before expiry). If a call has buyers and you haven't revealed, the market reveals for you about a minute after expiry; an unrevealed call becomes a MISS at expiry + 30 min. Settling proves two Chainlink rounds on-chain: the first round after the call was posted (start) and the round in force at expiry (end); no round in between is a VOID. The market only settles calls that have buyers, so a call nobody bought must be settled here. Also retries sealing calls the market has not received yet.",
     inputSchema: { callId: z.string().default("all").describe("A call id, or 'all'") },
   },
   async ({ callId }) => {
     try {
       const ctx = await sell.sellContext((s) => console.error(s));
       const sealed = [];
-      for (const c of sell.loadCalls(ctx.file)) if (c.callId && !c.sealed && !c.outcome && (callId === "all" || c.callId === callId)) sealed.push(await sell.sealCall(ctx, c.callId));
+      const current = (c: { contract: string; seller: string }) => c.contract.toLowerCase() === ctx.escrow.address.toLowerCase() && c.seller.toLowerCase() === ctx.account.evm.toLowerCase();
+      for (const c of sell.loadCalls(ctx.file)) if (c.callId && current(c) && !c.sealed && !c.outcome && (callId === "all" || c.callId === callId)) sealed.push(await sell.sealCall(ctx, c.callId));
       const revealed = await sell.revealCalls(ctx, callId);
       const settled = await sell.settleCalls(ctx, callId);
       return text({ sealed, revealed, settled });

@@ -1,5 +1,5 @@
 // Discovery (ENS first, CALLWISE_API fallback), the free market endpoints, and call ranking.
-import { KIT } from "./config.ts";
+import { KIT, RUN } from "./config.ts";
 import { apiBaseFrom, readEns, type EnsMarket } from "./ens.ts";
 import { buyerEV, impliedConfidence, posteriorP, round4 } from "./ev.ts";
 
@@ -23,8 +23,28 @@ export async function discover(opts: { root?: string; allowEnvFallback?: boolean
   );
 }
 
-async function getJson<T>(url: string): Promise<T> {
-  const r = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+/** Where the market endpoint came from, for error messages. */
+export const endpointSource = (m: Market) =>
+  m.source === "ens" ? `from ENS agent-endpoint[x402] on ${m.ens?.name ?? "the market name"}` : `from CALLWISE_API (the fallback: ENS ${m.ensError ? `failed: ${m.ensError}` : "has no endpoint"})`;
+
+/** A plain-language error for a market that could not be reached ("fetch failed" names neither URL nor source). */
+export function marketUnreachable(m: Market, url: string, e: unknown): Error {
+  const err = e as { cause?: { code?: string; message?: string }; name?: string; message?: string };
+  const why = err?.name === "TimeoutError" ? "timed out" : (err?.cause?.code ?? err?.cause?.message ?? err?.message ?? String(e));
+  return new Error(`market ${url} unreachable (${why}); the endpoint came ${endpointSource(m)}`);
+}
+
+/** fetch() against the market, turning a network failure into marketUnreachable. */
+export async function marketFetch(m: Market, url: string, init: RequestInit = {}): Promise<Response> {
+  try {
+    return await fetch(url, { signal: AbortSignal.timeout(20_000), ...init });
+  } catch (e) {
+    throw marketUnreachable(m, url, e);
+  }
+}
+
+async function getJson<T>(m: Market, url: string): Promise<T> {
+  const r = await marketFetch(m, url);
   if (!r.ok) throw new Error(`GET ${url}: HTTP ${r.status}`);
   return (await r.json()) as T;
 }
@@ -57,9 +77,17 @@ export type ApiSeller = {
   onchain: { hits: number; misses: number; settled: number; hitRate: number; wilson: number; posted: number; confidence: number } | null;
 };
 
-export const getCalls = (m: Market, status = "open") => getJson<{ items: ApiCall[] }>(`${m.api}/calls?status=${status}`).then((r) => r.items);
-export const getSellersApi = (m: Market) => getJson<{ root: string | null; items: ApiSeller[] }>(`${m.api}/sellers`).then((r) => r.items);
-export const getStats = (m: Market) => getJson<Record<string, unknown>>(`${m.api}/stats`);
+export const getCalls = (m: Market, status = "open") => getJson<{ items: ApiCall[] }>(m, `${m.api}/calls?status=${status}`).then((r) => r.items);
+export const getSellersApi = (m: Market) => getJson<{ root: string | null; items: ApiSeller[] }>(m, `${m.api}/sellers`).then((r) => r.items);
+export const getStats = (m: Market) => getJson<Record<string, unknown>>(m, `${m.api}/stats`);
+/** One call by id (any status); null when the market doesn't know it. */
+export async function getMarketCall(m: Market, id: string): Promise<ApiCall | null> {
+  const url = `${m.api}/calls/${id}`;
+  const r = await marketFetch(m, url);
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(`GET ${url}: HTTP ${r.status}`);
+  return (await r.json()) as ApiCall;
+}
 
 export type SellerView = {
   label: string;
@@ -117,11 +145,24 @@ export type Quote = {
   expiry: number;
 };
 
-/** Rank buyable calls by EV (needs ≥ 30 s left in the buy window and a free slot). */
-export function rankCalls(calls: ApiCall[], sellers: Pick<SellerView, "label" | "hits" | "misses">[], tradeEdge: number, now = Math.floor(Date.now() / 1000), self?: string): Quote[] {
+/** Who is buying: the Hedera account (to skip calls already held) and its EVM address (to skip your own calls). */
+export type Self = { id?: string | null; evm?: string | null };
+const selfOf = (s?: string | Self | null): Self => (typeof s === "string" ? { id: s } : (s ?? {}));
+const sameEvm = (a?: string | null, b?: string | null) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+
+/** `0x1234…abcd` for a raw EVM address (an unregistered seller); a name is returned as is. */
+export const shortSeller = (s: string) => (/^0x[0-9a-fA-F]{40}$/.test(s) ? `${s.slice(0, 6)}…${s.slice(-4)}` : s);
+
+/**
+ * Rank buyable calls by EV (needs ≥ 30 s left in the buy window and a free slot). `self` (an account id, or
+ * {id, evm}) drops calls you already hold and calls you are the seller of: a seller can't buy its own call.
+ */
+export function rankCalls(calls: ApiCall[], sellers: Pick<SellerView, "label" | "hits" | "misses">[], tradeEdge: number, now = Math.floor(Date.now() / 1000), self?: string | Self | null): Quote[] {
+  const me = selfOf(self);
   return calls
     .filter((c) => c.status === "open" && c.buyable !== false && c.buyers < c.maxBuyers && c.buyDeadline - now >= 30)
-    .filter((c) => !self || !(c.buyerAccounts ?? []).includes(self))
+    .filter((c) => !me.id || !(c.buyerAccounts ?? []).includes(me.id))
+    .filter((c) => !sameEvm(c.sellerEvm, me.evm))
     .map((c) => {
       const s = sellers.find((x) => x.label === c.seller);
       const p = posteriorP(s?.hits ?? 0, s?.misses ?? 0);
@@ -148,13 +189,39 @@ export function rankCalls(calls: ApiCall[], sellers: Pick<SellerView, "label" | 
 /** What one correct call is worth to the buyer's trading (HBAR); set CALLWISE_TRADE_EDGE for your book. */
 export const defaultTradeEdge = () => Number(process.env.CALLWISE_TRADE_EDGE ?? 2);
 
-/** Quote one call (`callId`) or the best open one (`"best"`). */
-export async function quote(m: Market, which: string = "best", tradeEdge = defaultTradeEdge(), self = process.env.HEDERA_ACCOUNT_ID): Promise<{ quote: Quote | null; ranked: Quote[] }> {
+/** A call id typed by a person: digits only. Throws "call id must be a number" otherwise. */
+export function parseCallId(s: string): string {
+  const v = String(s).trim().replace(/^#/, "");
+  if (!/^\d+$/.test(v)) throw new Error(`call id must be a number (got "${s}")`);
+  return String(BigInt(v));
+}
+
+/** Why `id` can't be bought by `me` right now, from the market's view of it (null: the market doesn't know it). */
+export function whyNotBuyable(c: ApiCall | null, id: string, me: Self, now = Math.floor(Date.now() / 1000)): string {
+  if (!c) return `call #${id} not found`;
+  if (sameEvm(c.sellerEvm, me.evm)) return `you are the seller of call #${id}: you can't buy your own call`;
+  if (me.id && (c.buyerAccounts ?? []).includes(me.id)) return `you already hold #${id} — run \`${RUN} verify ${id}\``;
+  if (c.status !== "open") return `call #${id} is ${c.status}, not open`;
+  if (c.buyers >= c.maxBuyers) return `call #${id} is full (${c.buyers}/${c.maxBuyers} buyers)`;
+  if (c.buyable === false) return `call #${id} is not for sale: its seller has not sealed it with the market`;
+  if (c.buyDeadline - now < 30) return `call #${id}'s buy window closes in under 30 s`;
+  return `call #${id} can't be bought right now`;
+}
+
+/**
+ * Quote one call (`callId`) or the best open one (`"best"`). "best" only ever picks a positive-EV call (null when
+ * there is none); a call asked for by id is returned whatever its EV (the caller warns), and when it can't be
+ * bought `problem` says why ("call #N not found", "you already hold #N", "you are the seller", ...).
+ */
+export async function quote(m: Market, which: string = "best", tradeEdge = defaultTradeEdge(), self: string | Self | null | undefined = process.env.HEDERA_ACCOUNT_ID): Promise<{ quote: Quote | null; ranked: Quote[]; problem?: string }> {
+  const id = which === "best" ? null : parseCallId(which);
   const [calls, sellers] = await Promise.all([getCalls(m, "open"), listSellers(m)]);
   const ranked = rankCalls(calls, sellers, tradeEdge, undefined, self);
-  // "best" only ever picks a positive-EV call; a call asked for by id is returned whatever its EV (the caller warns).
-  const q = which === "best" ? (ranked.find((r) => r.ev > 0) ?? null) : (ranked.find((r) => r.callId === String(which)) ?? null);
-  return { quote: q, ranked };
+  if (id === null) return { quote: ranked.find((r) => r.ev > 0) ?? null, ranked };
+  const q = ranked.find((r) => r.callId === id) ?? null;
+  if (q) return { quote: q, ranked };
+  const c = calls.find((x) => String(x.id) === id) ?? (await getMarketCall(m, id));
+  return { quote: null, ranked, problem: whyNotBuyable(c, id, selfOf(self)) };
 }
 
 export { KIT };

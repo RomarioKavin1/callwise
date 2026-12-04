@@ -21,3 +21,18 @@ export const hashscan = {
   contract: (id: string) => `https://hashscan.io/testnet/contract/${id}`,
   topic: (id: string) => `https://hashscan.io/testnet/topic/${id}`,
 };
+
+/**
+ * How to run the kit, for the hints it prints: `callwise` when it was started through the `callwise` bin (after
+ * `npm link`), else `npx tsx cli.ts` from the kit folder, as the README shows.
+ */
+export const RUN = /(?:^|[\\/])callwise$/.test(process.argv[1] ?? "") ? "callwise" : "npx tsx cli.ts";
+
+/** `~/…` for paths under HOME (for printing). */
+export const tildePath = (p: string) => (process.env.HOME && p.startsWith(process.env.HOME) ? "~" + p.slice(process.env.HOME.length) : p);
+
+/**
+ * The posting cadence, as the market runs it (apps/callwise-market config POST_INTERVAL_S, default 3600): each house
+ * seller posts once an hour, the two staggered by half an hour.
+ */
+export const CADENCE = "each house seller posts once an hour, staggered, so a new call opens about every 30 min; a call can be bought only in its first 15 min";

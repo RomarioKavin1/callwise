@@ -125,7 +125,7 @@ describe("seller post flow", () => {
     const { e } = fakeEscrow();
     const r = await postCall(ctx(e, fakeMarket(404).f), false);
     expect(r.sealed).toBe(false);
-    expect(r.sealNote).toMatch(/market not reachable yet; run `sell seal 1000` later/);
+    expect(r.sealNote).toMatch(/market not reachable yet; run `npx tsx cli.ts sell seal 1000` later/);
     expect(loadCalls(file)[0]).toMatchObject({ callId: "1000", sealed: false });
     const again = await sealCall(ctx(e, fakeMarket(200).f), "1000");
     expect(again.sealed).toBe(true);
@@ -233,15 +233,135 @@ describe("settle (v2: start = first round after posting, end = round in force at
     expect(r[0].note).toMatch(/^MISS via settle\(0, 0\)/);
   });
 
-  it("leaves v1 calls alone: an id below 1000 is skipped, and v1 entries in the file are not touched by `all`", async () => {
-    const { e, t, c } = await posted(true);
-    saveCalls([...loadCalls(file), { callId: "12", up: true, salt: "0x" + "22".repeat(32), commit: "0x" + "33".repeat(32), seller: wallet.address, contract: V1, bondTinybar: "60000000", at: 1 }], file);
+});
+
+/** A fake CallEscrow v1 at V1: same getCall and reveal, settle(id, roundId) / settleAtLatest(id) via settleV1. */
+function fakeV1(feed: Round[]) {
+  const calls = new Map<string, ChainCall>();
+  const reveals: unknown[][] = [];
+  const settles: [string, bigint | null][] = [];
+  const e: SellerEscrow & { calls: typeof calls; reveals: typeof reveals; settles: typeof settles } = {
+    address: V1,
+    version: 1,
+    calls, reveals, settles,
+    listingFee: async () => 10_000_000n,
+    minBond: async () => { throw new Error("v1 has no minBond"); },
+    nextCallId: async () => { throw new Error("v1 has no nextCallId"); },
+    postCall: async () => { throw new Error("never post on v1"); },
+    getCall: async (id) => {
+      const c = calls.get(id);
+      if (!c) throw new Error("getCall: UnknownCall");
+      return c;
+    },
+    async reveal(id, up, salt) {
+      reveals.push([id, up, salt]);
+      Object.assign(calls.get(id)!, { revealed: true, up });
+      return "0xrev1";
+    },
+    settle: async () => { throw new Error("v2 settle sent to v1"); },
+    async settleV1(id, roundId) {
+      settles.push([id, roundId]);
+      Object.assign(calls.get(id)!, { outcome: calls.get(id)!.revealed ? "hit" : "miss", endRound: roundId ?? 0n, endPrice: feed.find((r) => r.roundId === roundId)?.answer ?? 0n });
+      return "0xset1";
+    },
+    sellerStats: async () => ({ posted: 0n, hits: 0n, misses: 0n, voids: 0n, unrevealed: 0n, earned: 0n, slashed: 0n }),
+    owed: async () => 0n,
+    latestRound: async () => feed[feed.length - 1],
+    getRound: async (id) => feed.find((r) => r.roundId === id) ?? null,
+  };
+  return e;
+}
+
+describe("calls on the retired CallEscrow v1 (after the cut-over to v2)", () => {
+  const T0 = 1_000_000;
+  const EXP = T0 + 3600;
+  const v1Call = (id: string, commit: string): ChainCall => ({ id, seller: wallet.address.toLowerCase(), commit, postedAt: T0, expiry: EXP, buyDeadline: T0 + 900, revealDeadline: EXP + 1800, revealed: false, up: false, outcome: "open", buyers: 1, bondPerBuyer: 60_000_000n, coverPerBuyer: 60_000_000n, startRound: PH + 1n, startPrice: 5_000_000n, endRound: 0n, endPrice: 0n });
+  async function setup() {
+    const { e } = fakeEscrow();
+    const feed = [{ roundId: PH + 1n, updatedAt: T0 - 100, answer: 5_000_000n }, { roundId: PH + 2n, updatedAt: EXP - 50, answer: 5_100_000n }, { roundId: PH + 3n, updatedAt: EXP + 20, answer: 5_200_000n }];
+    const v1 = fakeV1(feed);
+    const t = { v: T0 };
+    const c: SellCtx = { ...ctx(e, fakeMarket().f, () => t.v), escrowFor: (a) => (a.toLowerCase() === V1.toLowerCase() ? v1 : e), v1Address: V1 };
+    await postCall(c, true); // #1000 on v2
+    const salt = "0x" + "22".repeat(32);
+    const commit = commitOf(wallet.address, true, salt);
+    saveCalls([...loadCalls(file), { callId: "12", up: true, salt, commit, seller: wallet.address, contract: V1, bondTinybar: "60000000", at: 1, sealed: true }], file);
+    v1.calls.set("12", v1Call("12", commit));
+    v1.calls.set("13", v1Call("13", "0x" + "44".repeat(32))); // a v1 call that is not in the local file
+    return { e, v1, t, c };
+  }
+
+  it("reveal sends each call to its own contract: the v1 call to v1, the v2 call to v2", async () => {
+    const { e, v1, t, c } = await setup();
+    t.v = EXP + 5;
+    const r = await revealCalls(c, "all");
+    expect(r.map((x) => [x.callId, x.action])).toEqual([["1000", "revealed"], ["12", "revealed"]]);
+    expect(v1.reveals).toEqual([["12", true, "0x" + "22".repeat(32)]]);
+    expect(e.reveals.map((x) => x[0])).toEqual(["1000"]);
+    expect(r[1].note).toMatch(/v1/);
+  });
+
+  it("settle uses the v1 path on v1 (first round at/after expiry), by file entry or by id", async () => {
+    const { e, v1, t, c } = await setup();
+    t.v = EXP + 5;
+    await revealCalls(c, "12");
+    t.v = EXP + 60;
+    const r = await settleCalls(c, "12");
+    expect(v1.settles).toEqual([["12", PH + 3n]]); // round 3 is the first at/after expiry, round 2 is before it
+    expect(r[0]).toMatchObject({ callId: "12", action: "settled", tx: "0xset1", note: expect.stringMatching(/^HIT \(0\.05 -> 0\.052 USD\) via v1 settle\(round/) });
+    expect(loadCalls(file).find((x) => x.callId === "12")).toMatchObject({ outcome: "hit", settleTx: "0xset1" });
+    // an id below 1000 that is not in the file is routed to v1 by its id; past its reveal deadline it settles as a MISS
     t.v = EXP + 1800 + 5;
-    expect(await settleCalls(c, "12")).toEqual([{ callId: "12", action: "skip", note: expect.stringMatching(/v1 call/) }]);
-    expect((await revealCalls(c, "all")).map((x) => x.callId)).toEqual(["1000"]); // getCall(12) on v2 would throw UnknownCall
-    await settleCalls(c, "all");
+    expect((await settleCalls(c, "13"))[0]).toMatchObject({ action: "settled", note: expect.stringMatching(/settleAtLatest: never revealed/) });
+    expect(v1.settles[1]).toEqual(["13", null]);
+    expect(e.settles).toEqual([]); // nothing went to v2
+  });
+
+  it("`settle all` and `status` include v1 calls; a v1 call is never sent to the market to seal", async () => {
+    const { e, v1, t, c } = await setup();
+    t.v = EXP + 5;
+    await revealCalls(c, "all");
+    t.v = EXP + 60;
+    e.feed.rounds = [{ roundId: PH + 1n, updatedAt: T0 - 100, answer: 5_000_000n }, { roundId: PH + 2n, updatedAt: T0 + 100, answer: 5_100_000n }, { roundId: PH + 3n, updatedAt: EXP + 20, answer: 5_200_000n }];
+    const r = await settleCalls(c, "all");
+    expect(r.map((x) => [x.callId, x.action])).toEqual([["1000", "settled"], ["12", "settled"]]);
+    expect(v1.settles.map((s) => s[0])).toEqual(["12"]);
     expect(e.settles.map((s) => s[0])).toEqual(["1000"]);
-    await expect(revealCalls(c, "12")).rejects.toThrow(/another contract/);
+    expect((await sealCall(c, "12")).note).toMatch(/retired contract/);
+  });
+});
+
+describe("seller secrets follow CALLWISE_HOME", () => {
+  it("sellerFile(): CALLWISE_SELLER_FILE, else CALLWISE_HOME/seller-calls.json, else ~/.callwise", () => {
+    const before = { home: process.env.CALLWISE_HOME, file: process.env.CALLWISE_SELLER_FILE };
+    try {
+      delete process.env.CALLWISE_SELLER_FILE;
+      delete process.env.CALLWISE_HOME;
+      expect(sellerFile()).toBe(join(process.env.HOME!, ".callwise", "seller-calls.json"));
+      process.env.CALLWISE_HOME = "/tmp/cw-home-test";
+      expect(sellerFile()).toBe("/tmp/cw-home-test/seller-calls.json");
+      process.env.CALLWISE_SELLER_FILE = "/tmp/elsewhere.json";
+      expect(sellerFile()).toBe("/tmp/elsewhere.json");
+    } finally {
+      for (const [k, v] of [["CALLWISE_HOME", before.home], ["CALLWISE_SELLER_FILE", before.file]] as const) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  });
+});
+
+describe("post checks the balance first", () => {
+  it("a wallet short of bond x 3 + listing fee + gas is refused before anything is saved or sent", async () => {
+    const { e } = fakeEscrow();
+    const c: SellCtx = { ...ctx(e, fakeMarket().f), balanceHbar: async () => 1.5 };
+    await expect(postCall(c, true)).rejects.toThrow(/^wallet has 1\.5 HBAR; posting .* needs about 2\.5\. Fund 0\.0\.123 and retry/);
+    expect(e.posted).toHaveLength(0);
+    expect(loadCalls(file)).toHaveLength(0);
+    const ok: SellCtx = { ...ctx(e, fakeMarket().f), balanceHbar: async () => 2.5 };
+    await expect(postCall(ok, true)).resolves.toMatchObject({ callId: "1000" });
+    const unknown: SellCtx = { ...ctx(e, fakeMarket().f), balanceHbar: async () => null }; // mirror down: not blocked
+    await expect(postCall(unknown, false)).resolves.toMatchObject({ callId: "1001" });
   });
 });
 
@@ -310,6 +430,16 @@ describe("settle path", () => {
     const market = join(here, "..", "..", "..", "apps", "callwise-market", "src", "settlePath.ts");
     if (!existsSync(market)) return; // kit installed outside the monorepo
     const kit = readFileSync(join(here, "..", "src", "settlePath.ts"), "utf8").split("\n").slice(2).join("\n");
+    expect(kit).toBe(readFileSync(market, "utf8"));
+  });
+});
+
+describe("settle path v1", () => {
+  it("the kit's copy of settlePathV1.ts matches the market's", () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const market = join(here, "..", "..", "..", "apps", "callwise-market", "src", "settlePathV1.ts");
+    if (!existsSync(market)) return; // kit installed outside the monorepo
+    const kit = readFileSync(join(here, "..", "src", "settlePathV1.ts"), "utf8").split("\n").slice(2).join("\n");
     expect(kit).toBe(readFileSync(market, "utf8"));
   });
 });

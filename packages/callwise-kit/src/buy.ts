@@ -7,7 +7,7 @@ import { ExactHederaScheme } from "@x402/hedera/exact/client";
 import { PrivateKey, createClientHederaSigner } from "@x402/hedera";
 import { wrapFetchWithPayment, x402Client } from "@x402/fetch";
 import { KIT, hashscan } from "./config.ts";
-import type { Market } from "./market.ts";
+import { marketFetch, marketUnreachable, type Market } from "./market.ts";
 
 export type Creds = { accountId: string; privateKey: string };
 
@@ -30,7 +30,7 @@ export type PaymentTerms = { payTo: string; amountTinybar: bigint; asset: string
 
 /** Fetch the 402 for a call without paying. */
 export async function paymentTerms(m: Market, callId: string): Promise<PaymentTerms> {
-  const r = await fetch(`${m.api}/calls/${callId}/buy`, { signal: AbortSignal.timeout(20_000) });
+  const r = await marketFetch(m, `${m.api}/calls/${callId}/buy`);
   if (r.status !== 402) {
     const body = await r.text();
     throw new Error(`call ${callId} is not buyable (HTTP ${r.status}): ${body.slice(0, 200)}`);
@@ -43,13 +43,34 @@ export async function paymentTerms(m: Market, callId: string): Promise<PaymentTe
   return { payTo: String(a.payTo), amountTinybar: BigInt(String(a.amount ?? a.maxAmountRequired ?? "0")), asset: String(a.asset), network: String(a.network), description: req.resource?.description };
 }
 
+/** The account x402 must pay: ENS `callwise.payTo` on the market name, else CALLWISE_PAYTO, else none. */
+export function expectedPayTo(m: Market, env: NodeJS.ProcessEnv = process.env): { payTo: string; source: string } | null {
+  if (m.ens?.payTo) return { payTo: m.ens.payTo, source: "ENS callwise.payTo" };
+  const p = env.CALLWISE_PAYTO?.trim();
+  return p ? { payTo: p, source: "CALLWISE_PAYTO" } : null;
+}
+
+/**
+ * With the endpoint from CALLWISE_API (ENS down or unset) and no payTo anchor, nothing ties the 402 to Callwise: refuse
+ * unless CALLWISE_PAYTO is set, or the user explicitly trusts the API (`--trust-api`, or CALLWISE_TRUST_API=1).
+ */
+export function payToAnchorProblem(m: Market, trustApi = false, env: NodeJS.ProcessEnv = process.env): string | null {
+  if (m.source !== "env" || expectedPayTo(m, env) || trustApi || env.CALLWISE_TRUST_API === "1") return null;
+  return "the market endpoint came from CALLWISE_API (not ENS) and there is no ENS callwise.payTo to check the payee against; set CALLWISE_PAYTO=0.0.N (the market's account) or pass --trust-api";
+}
+
 export function checkTerms(t: PaymentTerms, m: Market, cap = KIT.maxPriceTinybar): string | null {
   if (t.network !== KIT.network) return `network ${t.network} is not ${KIT.network}`;
   if (t.asset !== "0.0.0") return `asset ${t.asset} is not HBAR`;
   if (t.amountTinybar <= 0n || t.amountTinybar > cap) return `price ${t.amountTinybar} tinybar is over the cap ${cap}`;
-  if (m.ens?.payTo && m.ens.payTo !== t.payTo) return `payTo ${t.payTo} does not match ENS callwise.payTo ${m.ens.payTo}`;
+  const want = expectedPayTo(m);
+  if (want && want.payTo !== t.payTo) return `payTo ${t.payTo} does not match ${want.source} ${want.payTo}`;
   return null;
 }
+
+/** The facilitator rejects a payment its preflight can't fund (almost always: too little HBAR in the payer's account). */
+export const isPreflightFailure = (s: string) => /invalid_exact_hedera_payload_preflight_failed/.test(s);
+export const fundHint = (account: string, needHbar: number) => `the payment failed the facilitator's preflight check, which almost always means the wallet is short of HBAR: a buy needs about ${needHbar} HBAR. Fund ${account} and retry`;
 
 type Requirement = { payTo?: unknown; amount?: unknown; maxAmountRequired?: unknown; asset?: unknown; network?: unknown };
 
@@ -120,13 +141,19 @@ export class BuyError extends Error {
   paymentTx?: string;
   /** The market's refund tx, when it says it refunded (prove it on the mirror node before trusting it). */
   refundTx?: string;
-  constructor(message: string, paid: boolean, paymentTx?: string, refundTx?: string) {
+  /** The facilitator rejected the payment before submitting it (preflight): nothing can have been paid. */
+  rejectedBeforeSettlement: boolean;
+  constructor(message: string, paid: boolean, paymentTx?: string, refundTx?: string, rejectedBeforeSettlement = false) {
     super(message);
     this.paid = paid;
     this.paymentTx = paymentTx;
     this.refundTx = refundTx;
+    this.rejectedBeforeSettlement = rejectedBeforeSettlement;
   }
 }
+
+/** HBAR kept on top of the price for network fees when checking a buyer's balance. */
+export const BUY_FEE_HEADROOM_HBAR = 0.05;
 
 const mirrorId = (tx: string) => (tx.includes("@") ? tx.replace("@", "-").replace(/\.(\d+)$/, "-$1") : tx);
 
@@ -148,8 +175,19 @@ export async function buyCall(m: Market, callId: string, creds: Creds, log: (s: 
     { onSigned: opts.onSigned },
   );
   const paidFetch = wrapFetchWithPayment(fetch, client);
-  const res = await paidFetch(`${m.api}/calls/${callId}/buy`, { signal: AbortSignal.timeout(180_000) });
+  const url = `${m.api}/calls/${callId}/buy`;
+  const need = Number(t.amountTinybar) / 1e8 + BUY_FEE_HEADROOM_HBAR;
+  let res: Response;
+  try {
+    res = await paidFetch(url, { signal: AbortSignal.timeout(180_000) });
+  } catch (e) {
+    const msg = (e as Error).message ?? String(e);
+    if (isPreflightFailure(msg)) throw new BuyError(fundHint(creds.accountId, need), false, undefined, undefined, true);
+    if (/fetch failed|ECONNREFUSED|ENOTFOUND|TimeoutError|aborted/i.test(`${msg} ${(e as Error).name}`)) throw marketUnreachable(m, url, e);
+    throw e;
+  }
   const text = await res.text();
+  if (!res.ok && isPreflightFailure(text)) throw new BuyError(fundHint(creds.accountId, need), false, undefined, undefined, true);
   const ph = res.headers.get("PAYMENT-RESPONSE");
   const settle = ph ? (decodePaymentResponseHeader(ph) as { transaction?: string; payer?: string }) : null;
   let body: Record<string, any>;

@@ -1,7 +1,10 @@
 // Callwise seller kit: post a sealed call on CallEscrow, seal it with the market, reveal and settle after expiry,
 // read your record, and register an ENS name. Standalone like the buyer kit (ethers + fetch, no monorepo deps).
 //
-// CallEscrow v2 (call ids from 1000). What a seller needs to know:
+// CallEscrow v2 (call ids from 1000) is where new calls are posted. Calls posted on the retired v1 (ids below 1000)
+// are still revealed and settled on v1 (its own ABI and settle path): each call is sent to the contract saved with
+// it in the secrets file, or, for an id that isn't in the file, to the contract its id belongs to.
+// What a seller needs to know:
 //   - horizon >= 30 min and bond >= the contract's minBond (0.6 HBAR), or postCall reverts.
 //   - The start price is NOT the price when you post: it is the first Chainlink round after your post. The end
 //     price is the round in force at expiry. No round between the two: VOID (bond back, not counted).
@@ -11,26 +14,29 @@
 //     paid on a HIT.
 //
 // The secret of every call, (up, salt), is saved to ~/.callwise/seller-calls.json (mode 600) BEFORE postCall is
-// sent, so a crash can never lose a reveal. Set CALLWISE_SELLER_FILE to use another file.
+// sent, so a crash can never lose a reveal. The folder follows CALLWISE_HOME; CALLWISE_SELLER_FILE overrides the file.
 //
 // Units: contract args are tinybar (1e8 per HBAR); the JSON-RPC tx `value` is weibar (1e18 per HBAR).
-import { commitOf } from "./chain.ts";
-import { loadAccount } from "./wallet.ts";
+import { V1_CONTRACT, commitOf, isV1CallId } from "./chain.ts";
+import { balanceHbar, fundsProblem, loadAccount } from "./wallet.ts";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { AbiCoder, Contract, Interface, JsonRpcProvider, Wallet, getAddress, hexlify, keccak256, randomBytes, type Signer } from "ethers";
 import { credsFromEnv, parseKey } from "./buy.ts";
-import { KIT, hashscan } from "./config.ts";
-import { readEns } from "./ens.ts";
+import { KIT, RUN, hashscan, tildePath } from "./config.ts";
+import { readEns, type EnsMarket } from "./ens.ts";
 import { discover } from "./market.ts";
 import { planSettle, type Round } from "./settlePath.ts";
+import { chooseSettle } from "./settlePathV1.ts";
+import { callwiseDir } from "./store.ts";
 
 // ---------------------------------------------------------------- terms and units
 
 /** The terms the market buys at (see apps/callwise-market config ECON): cover is fixed, the bond is a floor. */
 export const SELL_TERMS = { coverTinybar: 60_000_000n, minBondTinybar: 60_000_000n, maxBuyers: 3, horizonS: 3600, minHorizonS: 1800 } as const;
+/** HBAR of gas kept on top of bond x maxBuyers + listing fee when checking a seller's balance (a real post cost 0.454). */
+export const POST_GAS_HEADROOM_HBAR = 0.6;
 /** No kit tx is sent with a gas limit above this. */
 const GAS_CAP = 1_500_000n;
 /** `settle` needs head-room on top of the estimate: the contract checks 50k gas is left before each payout push. */
@@ -64,13 +70,13 @@ export type SellerAccount = { id: string; key: string; evm: string };
  */
 export async function loadSellerAccount(env: NodeJS.ProcessEnv = process.env): Promise<SellerAccount> {
   // Same precedence as buying: env HEDERA_ACCOUNT_ID + HEDERA_PRIVATE_KEY, else the local wallet (`callwise wallet new`).
-  const a = await loadAccount(env, { resolve: false });
+  const a = await loadAccount(env, { resolve: false, role: "seller" });
   let raw: string;
   try {
     raw = "0x" + parseKey(a.key).toStringRaw();
     return { id: a.id, key: raw, evm: new Wallet(raw).address };
   } catch {
-    throw new Error("selling needs a testnet ECDSA key: use `callwise wallet new`, or an ECDSA (HEX) HEDERA_PRIVATE_KEY");
+    throw new Error(`selling needs a testnet ECDSA key: use \`${RUN} wallet new\`, or an ECDSA (HEX) HEDERA_PRIVATE_KEY`);
   }
 }
 
@@ -95,7 +101,8 @@ export type SellerCall = {
 };
 type SellerFile = { v: 1; calls: SellerCall[] };
 
-export const sellerFile = () => process.env.CALLWISE_SELLER_FILE || join(process.env.HOME || homedir(), ".callwise", "seller-calls.json");
+/** CALLWISE_SELLER_FILE, else seller-calls.json in the kit folder (CALLWISE_HOME, default ~/.callwise). */
+export const sellerFile = () => process.env.CALLWISE_SELLER_FILE || join(callwiseDir(), "seller-calls.json");
 
 export function loadCalls(path = sellerFile()): SellerCall[] {
   if (!existsSync(path)) return [];
@@ -141,6 +148,19 @@ const ESCROW_ABI = [
   "error EndRoundWrongPhase(uint80 laterPhaseFirstRound)", "error StartRoundNotAfterPost(uint256 updatedAt)", "error NotFirstRoundAfterPost(uint256 prevUpdatedAt)",
   "error StartRoundWrongPhase()",
 ];
+/** The retired CallEscrow v1 (ids 0..999): same getCall/reveal, but settle takes one round, or settleAtLatest. */
+const ESCROW_V1_ABI = [
+  "function reveal(uint256 id, bool up, bytes32 salt)",
+  "function settle(uint256 id, uint80 roundId)",
+  "function settleAtLatest(uint256 id)",
+  "function listingFee() view returns (uint256)",
+  "function callCount() view returns (uint256)",
+  "function owed(address) view returns (uint256)",
+  "function sellerStats(address seller) view returns (uint256 posted, uint256 hits, uint256 misses, uint256 voids, uint256 unrevealed, uint256 earned, uint256 slashed)",
+  ESCROW_ABI.find((x) => x.startsWith("function getCall"))!,
+  "error UnknownCall()", "error BadReveal()", "error RevealClosed()", "error NotYet()", "error AlreadySettled()", "error TransferFailed()",
+  "error NotFirstRound(uint256 prevUpdatedAt)", "error RoundTooEarly(uint256 updatedAt)", "error UseRoundProof(uint256 latestUpdatedAt)",
+];
 const FEED_ABI = [
   "function latestRoundData() view returns (uint80 roundId, int256 answer, uint256 startedAt, uint256 updatedAt, uint80 answeredInRound)",
   "function getRoundData(uint80 roundId) view returns (uint80 roundId, int256 answer, uint256 startedAt, uint256 updatedAt, uint80 answeredInRound)",
@@ -173,6 +193,8 @@ export type Stats = { posted: bigint; hits: bigint; misses: bigint; voids: bigin
 /** What the seller kit needs from CallEscrow (a fake in tests). Every write returns the EVM tx hash. */
 export interface SellerEscrow {
   address: string;
+  /** 1 = the retired CallEscrow v1 (ids below 1000; settle with `settleV1`). Absent = the current one (v2). */
+  version?: 1 | 2;
   listingFee(): Promise<bigint>;
   /** The contract's floor for bondPerBuyer (tinybar). */
   minBond(): Promise<bigint>;
@@ -183,6 +205,8 @@ export interface SellerEscrow {
   reveal(id: string, up: boolean, salt: string): Promise<string>;
   /** `startRound` is ignored by the contract for a VOID with no round during the call and for an unrevealed MISS. */
   settle(id: string, startRound: bigint, endRound: bigint): Promise<string>;
+  /** v1 only: `settle(id, roundId)` with the first round at/after expiry, or `settleAtLatest(id)` when roundId is null. */
+  settleV1?(id: string, roundId: bigint | null): Promise<string>;
   sellerStats(addr: string): Promise<Stats>;
   owed(addr: string): Promise<bigint>;
   latestRound(): Promise<Round>;
@@ -191,15 +215,32 @@ export interface SellerEscrow {
 
 const provider = () => new JsonRpcProvider(KIT.hashio, 296, { staticNetwork: true, batchMaxCount: 1 });
 
-/** CallEscrow's EVM address: CALLWISE_CONTRACT (0x… or 0.0.N), else ENS `callwise.contract` on the root. */
-export async function escrowAddress(): Promise<string> {
-  let ref = process.env.CALLWISE_CONTRACT?.trim() || "";
-  if (!ref) ref = ((await readEns()).contract || "").replace(/^hedera:testnet:/, "");
+/** A contract reference (0x…, 0.0.N or hedera:testnet:0.0.N) to its EVM address. */
+async function resolveContract(ref: string, what: string): Promise<string> {
+  ref = ref.trim().replace(/^hedera:testnet:/, "");
   if (/^0x[0-9a-fA-F]{40}$/.test(ref)) return getAddress(ref);
-  if (!/^0\.0\.\d+$/.test(ref)) throw new Error(`no CallEscrow address (ENS callwise.contract is "${ref}"); set CALLWISE_CONTRACT`);
+  if (!/^0\.0\.\d+$/.test(ref)) throw new Error(`no CallEscrow address (${what} is "${ref}"); set CALLWISE_CONTRACT`);
+  if (ref === V1_CONTRACT.contractId) return getAddress(V1_CONTRACT.address);
   const r = await fetch(`${KIT.mirror}/contracts/${ref}`, { signal: AbortSignal.timeout(15_000) });
   if (!r.ok) throw new Error(`mirror: contract ${ref} HTTP ${r.status}`);
   return getAddress(((await r.json()) as { evm_address: string }).evm_address);
+}
+
+/**
+ * The current CallEscrow's EVM address (where new calls are posted): CALLWISE_CONTRACT (0x… or 0.0.N), else ENS
+ * `callwise.contract` on the root.
+ */
+export async function escrowAddress(ens?: EnsMarket | null): Promise<string> {
+  const env = process.env.CALLWISE_CONTRACT?.trim();
+  if (env) return resolveContract(env, "CALLWISE_CONTRACT");
+  return resolveContract((ens ?? (await readEns())).contract || "", "ENS callwise.contract");
+}
+
+/** The retired CallEscrow v1's EVM address: ENS `callwise.contract.previous`, else the kit's built-in v1. */
+export async function previousEscrowAddress(ens?: EnsMarket | null): Promise<string> {
+  const prev = ens?.previousContract?.trim();
+  if (prev) return resolveContract(prev, "ENS callwise.contract.previous").catch(() => getAddress(V1_CONTRACT.address));
+  return getAddress(V1_CONTRACT.address);
 }
 
 function revertName(e: unknown, iface: Interface): string {
@@ -219,8 +260,8 @@ function revertName(e: unknown, iface: Interface): string {
  * Live CallEscrow over hashio, signing with the seller's key. Gas limit = estimate + 15 % (Hedera bills ≥ 80 %),
  * never above GAS_CAP; a call that would need more is not sent.
  */
-export function liveEscrow(address: string, signer: Signer): SellerEscrow {
-  const c = new Contract(address, ESCROW_ABI, signer);
+export function liveEscrow(address: string, signer: Signer, version: 1 | 2 = 2): SellerEscrow {
+  const c = new Contract(address, version === 1 ? ESCROW_V1_ABI : ESCROW_ABI, signer);
   const feed = new Contract(FEED, FEED_ABI, signer.provider);
   const send = async (method: string, args: unknown[], valueTinybar = 0n, extraGas = 0n) => {
     const fn = c.getFunction(method);
@@ -258,6 +299,7 @@ export function liveEscrow(address: string, signer: Signer): SellerEscrow {
   });
   return {
     address,
+    version,
     listingFee: async () => BigInt(await c.listingFee()),
     minBond: async () => BigInt(await c.minBond()),
     nextCallId: async () => BigInt(await c.nextCallId()),
@@ -269,7 +311,14 @@ export function liveEscrow(address: string, signer: Signer): SellerEscrow {
     },
     getCall: async (id) => toCall(id, await c.getCall(id)),
     reveal: async (id, up, salt) => (await send("reveal", [id, up, salt])).hash,
-    settle: async (id, startRound, endRound) => (await send("settle", [id, startRound, endRound], 0n, SETTLE_HEADROOM)).hash,
+    async settle(id, startRound, endRound) {
+      if (version === 1) throw new Error(`call ${id} is on CallEscrow v1: settle it with settleV1`);
+      return (await send("settle", [id, startRound, endRound], 0n, SETTLE_HEADROOM)).hash;
+    },
+    async settleV1(id, roundId) {
+      if (version !== 1) throw new Error("settleV1 is for CallEscrow v1 only");
+      return (roundId !== null ? await send("settle", [id, roundId]) : await send("settleAtLatest", [id])).hash;
+    },
     async sellerStats(addr) {
       const r = await c.sellerStats(addr);
       return { posted: BigInt(r[0]), hits: BigInt(r[1]), misses: BigInt(r[2]), voids: BigInt(r[3]), unrevealed: BigInt(r[4]), earned: BigInt(r[5]), slashed: BigInt(r[6]) };
@@ -296,28 +345,68 @@ export type SellCtx = {
   account: SellerAccount;
   signer: Signer;
   escrow: SellerEscrow;
+  /**
+   * The escrow at another address (the retired v1, for calls saved against it). Absent: only `escrow` is reachable.
+   */
+  escrowFor?: (address: string) => SellerEscrow;
+  /** The retired CallEscrow v1's address (ENS `callwise.contract.previous`), for call ids below 1000. */
+  v1Address?: string;
   /** Market API base from ENS (`discover()`), or null when it can't be found right now. */
   market: string | null;
   marketError?: string;
   file: string;
   fetch: typeof fetch;
+  /** The seller account's HBAR balance (null: unknown). Absent: no balance check before posting. */
+  balanceHbar?: () => Promise<number | null>;
   now: () => number;
   log: (s: string) => void;
 };
 
-/** Build the live context: key, CallEscrow (from ENS), market endpoint (from ENS; optional for post/reveal/settle). */
+/**
+ * Build the live context: key, the current CallEscrow (from ENS) plus the retired v1 (ENS
+ * `callwise.contract.previous`) for older calls, and the market endpoint (from ENS; optional for post/reveal/settle).
+ */
 export async function sellContext(log: (s: string) => void = () => {}): Promise<SellCtx> {
   const account = await loadSellerAccount();
   const signer = new Wallet(account.key, provider());
   let market: string | null = null;
   let marketError: string | undefined;
+  let ens: EnsMarket | null = null;
   try {
-    market = (await discover()).api;
+    const m = await discover();
+    market = m.api;
+    ens = m.ens;
   } catch (e) {
     marketError = (e as Error).message;
   }
-  return { account, signer, escrow: liveEscrow(await escrowAddress(), signer), market, marketError, file: sellerFile(), fetch, now: () => Math.floor(Date.now() / 1000), log };
+  const current = await escrowAddress(ens);
+  const v1Address = await previousEscrowAddress(ens);
+  const cache = new Map<string, SellerEscrow>();
+  const escrowFor = (address: string) => {
+    const a = getAddress(address);
+    if (!cache.has(a)) cache.set(a, liveEscrow(a, signer, a === v1Address ? 1 : 2));
+    return cache.get(a)!;
+  };
+  return { account, signer, escrow: escrowFor(current), escrowFor, v1Address, market, marketError, file: sellerFile(), fetch, balanceHbar: () => balanceHbar(account.id), now: () => Math.floor(Date.now() / 1000), log };
 }
+
+const sameAddr = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/** The escrow a call saved against `address` lives on (the current one, or the retired v1). */
+export function escrowOf(ctx: SellCtx, address: string): SellerEscrow {
+  if (sameAddr(address, ctx.escrow.address)) return ctx.escrow;
+  const e = ctx.escrowFor?.(address);
+  if (!e) throw new Error(`call is on contract ${address}, not ${ctx.escrow.address}, and no other contract is configured`);
+  return e;
+}
+
+/** The escrow for a call id that is not in the local file: ids below 1000 are on v1, the rest on the current one. */
+function escrowForId(ctx: SellCtx, id: string): SellerEscrow {
+  if (/^\d+$/.test(id) && isV1CallId(id)) return escrowOf(ctx, ctx.v1Address ?? V1_CONTRACT.address);
+  return ctx.escrow;
+}
+
+const isV1 = (e: SellerEscrow) => e.version === 1;
 
 async function postJson(ctx: SellCtx, path: string, body: unknown): Promise<{ status: number; json: any }> {
   if (!ctx.market) throw new Error(`market not found (${ctx.marketError ?? "no endpoint"})`);
@@ -346,9 +435,11 @@ async function marketHorizon(ctx: SellCtx): Promise<number> {
 
 /** A local call whose post crashed before we saw its id: find it on-chain by commit (scans the latest calls). */
 async function recoverId(ctx: SellCtx, c: SellerCall, scan = 100): Promise<string | null> {
-  const n = Number(await ctx.escrow.nextCallId());
+  const esc = escrowOf(ctx, c.contract);
+  if (isV1(esc)) return null; // the v1 era is over: a v1 post that never got an id is not looked for
+  const n = Number(await esc.nextCallId());
   for (let i = n - 1; i >= Math.max(Number(FIRST_CALL_ID), n - scan); i--) {
-    const cc = await ctx.escrow.getCall(String(i));
+    const cc = await esc.getCall(String(i));
     if (cc.commit.toLowerCase() === c.commit.toLowerCase() && cc.seller === c.seller.toLowerCase()) {
       updateCall(c.commit, { callId: String(i) }, ctx.file);
       return String(i);
@@ -358,18 +449,20 @@ async function recoverId(ctx: SellCtx, c: SellerCall, scan = 100): Promise<strin
 }
 
 /**
- * Your local calls on the contract in use. Calls saved against another contract (CallEscrow v1, ids below 1000)
- * stay in the file but are not touched: v1 is retired and the market settles what was left open on it.
+ * Your local calls, on whichever contract each was posted to (its `contract` in the file): v1 calls (ids below
+ * 1000) are revealed and settled on v1, the rest on the current contract.
  */
 function pick(ctx: SellCtx, which: string): SellerCall[] {
-  const mine = loadCalls(ctx.file).filter((c) => c.seller.toLowerCase() === ctx.account.evm.toLowerCase());
-  const calls = mine.filter((c) => c.contract.toLowerCase() === ctx.escrow.address.toLowerCase());
-  if (which === "all") return calls;
-  const c = calls.find((x) => x.callId === which);
-  if (!c && mine.some((x) => x.callId === which)) throw new Error(`call ${which} is on another contract (${mine.find((x) => x.callId === which)!.contract}), not ${ctx.escrow.address}: the retired v1 escrow's open calls are settled by the market`);
-  if (!c) throw new Error(`call ${which} is not in ${ctx.file}`);
+  const mine = loadCalls(ctx.file).filter((c) => sameAddr(c.seller, ctx.account.evm));
+  if (which === "all") return mine;
+  const found = mine.filter((x) => x.callId === which);
+  // Ids never overlap across contracts, but prefer the contract the id belongs to if the file is odd.
+  const want = escrowForId(ctx, which).address;
+  const c = found.find((x) => sameAddr(x.contract, want)) ?? found[0];
+  if (!c) throw new Error(`call ${which} is not in ${tildePath(ctx.file)}`);
   return [c];
 }
+
 
 // ---------------------------------------------------------------- post / seal
 
@@ -386,6 +479,11 @@ export async function postCall(ctx: SellCtx, up: boolean, bondHbar: string | num
   if (bond < minBond) throw new Error(`bond must be at least ${tinybarToHbar(minBond)} HBAR per buyer (the contract's minBond)`);
   if (horizon < SELL_TERMS.minHorizonS) throw new Error(`the market's horizon is ${horizon}s, but CallEscrow needs at least ${SELL_TERMS.minHorizonS}s`);
   const value = bond * BigInt(SELL_TERMS.maxBuyers) + listingFee;
+  if (ctx.balanceHbar) {
+    const need = tinybarToHbar(value) + POST_GAS_HEADROOM_HBAR;
+    const bad = fundsProblem(await ctx.balanceHbar().catch(() => null), need, ctx.account.id, `posting (bond ${tinybarToHbar(bond)} x ${SELL_TERMS.maxBuyers} + ${tinybarToHbar(listingFee)} listing fee + ~${POST_GAS_HEADROOM_HBAR} gas)`);
+    if (bad) throw new Error(bad);
+  }
   const salt = hexlify(randomBytes(32));
   const seller = getAddress(ctx.account.evm);
   const commit = commitOf(seller, up, salt);
@@ -405,8 +503,9 @@ export type SealResult = { callId: string; sealed: boolean; note: string; buyabl
 /** Hand the market this call's (up, salt), signed with the seller key. Never throws for an unreachable market. */
 export async function sealCall(ctx: SellCtx, callId: string): Promise<SealResult> {
   const c = pick(ctx, callId)[0];
+  if (!sameAddr(c.contract, ctx.escrow.address)) return { callId, sealed: false, note: `call ${callId} is on the retired contract ${c.contract}: the market no longer sells it` };
   const signature = await ctx.signer.signMessage(sealMessage(callId, c.up, c.salt));
-  const later = `market not reachable yet; run \`sell seal ${callId}\` later`;
+  const later = `market not reachable yet; run \`${RUN} sell seal ${callId}\` later`;
   let r: { status: number; json: any };
   try {
     r = await postJson(ctx, `/calls/${callId}/seal`, { up: c.up, salt: c.salt, signature });
@@ -439,7 +538,8 @@ export async function revealCalls(ctx: SellCtx, which = "all"): Promise<StepResu
       out.push({ callId: "?", action: "skip", note: `commit ${c.commit.slice(0, 10)}… not found on-chain (post never landed)` });
       continue;
     }
-    const cc = await ctx.escrow.getCall(id);
+    const esc = escrowOf(ctx, c.contract);
+    const cc = await esc.getCall(id);
     const t = ctx.now();
     if (cc.outcome !== "open") {
       updateCall(c.commit, { outcome: cc.outcome }, ctx.file);
@@ -451,7 +551,7 @@ export async function revealCalls(ctx: SellCtx, which = "all"): Promise<StepResu
       continue;
     }
     if (t < cc.expiry) {
-      out.push({ callId: id, action: "wait", note: `expires in ${cc.expiry - t}s; reveal after that` });
+      out.push({ callId: id, action: "wait", note: `expires ${inTime(cc.expiry - t)}; reveal after that` });
       continue;
     }
     if (t >= cc.revealDeadline) {
@@ -459,9 +559,9 @@ export async function revealCalls(ctx: SellCtx, which = "all"): Promise<StepResu
       continue;
     }
     try {
-      const tx = await ctx.escrow.reveal(id, c.up, c.salt);
+      const tx = await esc.reveal(id, c.up, c.salt);
       updateCall(c.commit, { revealTx: tx }, ctx.file);
-      out.push({ callId: id, action: "revealed", tx, link: hashscan.tx(tx), note: c.up ? "up" : "down" });
+      out.push({ callId: id, action: "revealed", tx, link: hashscan.tx(tx), note: `${c.up ? "up" : "down"}${isV1(esc) ? " (CallEscrow v1)" : ""}` });
     } catch (e) {
       out.push({ callId: id, action: "error", note: (e as Error).message });
     }
@@ -469,21 +569,30 @@ export async function revealCalls(ctx: SellCtx, which = "all"): Promise<StepResu
   return out;
 }
 
+/** "in 57 min" / "in 40 s" (rounded up, so it never says "in 0 min"). */
+export const inTime = (s: number) => (s >= 60 ? `in ${Math.ceil(s / 60)} min` : `in ${Math.max(0, s)} s`);
+
 /**
- * Settle after expiry (permissionless; any v2 call id works, `all` = yours from the local file). Same search as the
- * market: `settle(id, startRound, endRound)` with the first Chainlink round after posting and the round in force
- * at expiry; `settle(id, 0, endRound)` when no round landed during the call (VOID); `settle(id, 0, 0)` for a call
- * never revealed by its deadline (MISS).
+ * Settle after expiry (permissionless; any call id works, `all` = yours from the local file). Each call is settled
+ * on the contract it lives on.
+ *   v2: same search as the market: `settle(id, startRound, endRound)` with the first Chainlink round after posting
+ *       and the round in force at expiry; `settle(id, 0, endRound)` when no round landed during the call (VOID);
+ *       `settle(id, 0, 0)` for a call never revealed by its deadline (MISS).
+ *   v1: `settle(id, roundId)` with the first round at/after expiry, or `settleAtLatest(id)` when the feed has not
+ *       moved since expiry or the call was never revealed.
  */
 export async function settleCalls(ctx: SellCtx, which = "all", graceS = 10): Promise<StepResult[]> {
-  if (which !== "all" && /^\d+$/.test(which) && BigInt(which) < FIRST_CALL_ID) {
-    return [{ callId: which, action: "skip", note: "a v1 call (retired contract): the market settles what was left open on it" }];
-  }
-  const ids: { id: string; commit?: string }[] =
-    which === "all" ? pick(ctx, "all").filter((c) => c.callId && !c.outcome).map((c) => ({ id: c.callId!, commit: c.commit })) : [{ id: which, commit: loadCalls(ctx.file).find((c) => c.callId === which && c.contract.toLowerCase() === ctx.escrow.address.toLowerCase())?.commit }];
+  const local = (id: string) => pick(ctx, "all").find((c) => c.callId === id && sameAddr(c.contract, escrowForId(ctx, id).address)) ?? pick(ctx, "all").find((c) => c.callId === id);
+  const ids: { id: string; commit?: string; esc: SellerEscrow }[] =
+    which === "all"
+      ? pick(ctx, "all").filter((c) => c.callId && !c.outcome).map((c) => ({ id: c.callId!, commit: c.commit, esc: escrowOf(ctx, c.contract) }))
+      : [(() => {
+          const c = local(which);
+          return { id: which, commit: c?.commit, esc: c ? escrowOf(ctx, c.contract) : escrowForId(ctx, which) };
+        })()];
   const out: StepResult[] = [];
-  for (const { id, commit } of ids) {
-    const cc = await ctx.escrow.getCall(id);
+  for (const { id, commit, esc } of ids) {
+    const cc = await esc.getCall(id);
     const t = ctx.now();
     if (cc.outcome !== "open") {
       if (commit) updateCall(commit, { outcome: cc.outcome }, ctx.file);
@@ -491,32 +600,47 @@ export async function settleCalls(ctx: SellCtx, which = "all", graceS = 10): Pro
       continue;
     }
     if (t < cc.expiry + graceS) {
-      out.push({ callId: id, action: "wait", note: `settle from ${cc.expiry + graceS - t}s from now` });
+      out.push({ callId: id, action: "wait", note: `settle opens ${inTime(cc.expiry + graceS - t)}` });
       continue;
     }
-    let startRound = 0n;
-    let endRound = 0n;
-    let how = "settle(0, 0): never revealed";
-    if (!cc.revealed) {
-      if (t < cc.revealDeadline) {
-        out.push({ callId: id, action: "wait", note: "not revealed yet: reveal first (or wait for the reveal deadline: then it settles as a MISS)" });
-        continue;
+    if (!cc.revealed && t < cc.revealDeadline) {
+      out.push({ callId: id, action: "wait", note: "not revealed yet: reveal first (or wait for the reveal deadline: then it settles as a MISS)" });
+      continue;
+    }
+    let send: () => Promise<string>;
+    let how: string;
+    if (isV1(esc)) {
+      if (!esc.settleV1) throw new Error(`call ${id} is on CallEscrow v1, which this kit can't settle here`);
+      let roundId: bigint | null = null;
+      if (cc.revealed) {
+        const ch = await chooseSettle(cc.expiry, t, await esc.latestRound(), (r: bigint) => esc.getRound(r), graceS);
+        if (ch.kind === "wait") {
+          out.push({ callId: id, action: "wait", note: ch.reason });
+          continue;
+        }
+        roundId = ch.kind === "round" ? ch.roundId : null;
       }
+      how = roundId !== null ? `v1 settle(round ${roundId})` : cc.revealed ? "v1 settleAtLatest: no feed round since expiry" : "v1 settleAtLatest: never revealed";
+      send = () => esc.settleV1!(id, roundId);
+    } else if (!cc.revealed) {
+      how = "settle(0, 0): never revealed";
+      send = () => esc.settle(id, 0n, 0n);
     } else {
-      const plan = await planSettle(cc, t, await ctx.escrow.latestRound(), (r: bigint) => ctx.escrow.getRound(r), graceS);
+      const plan = await planSettle(cc, t, await esc.latestRound(), (r: bigint) => esc.getRound(r), graceS);
       if (plan.kind === "wait" || plan.kind === "stuck") {
         out.push({ callId: id, action: plan.kind === "wait" ? "wait" : "error", note: plan.kind === "wait" ? plan.reason : `the feed cannot prove this call's rounds yet: ${plan.reason}` });
         continue;
       }
-      endRound = plan.endRound;
-      startRound = plan.kind === "price" ? plan.startRound : 0n;
+      const endRound = plan.endRound;
+      const startRound = plan.kind === "price" ? plan.startRound : 0n;
       how = plan.kind === "price" ? `settle(start ${startRound}, end ${endRound})` : `settle(0, end ${endRound}): no Chainlink round during the call`;
+      send = () => esc.settle(id, startRound, endRound);
     }
     try {
-      const tx = await ctx.escrow.settle(id, startRound, endRound);
-      const after = await ctx.escrow.getCall(id);
+      const tx = await send();
+      const after = await esc.getCall(id);
       if (commit) updateCall(commit, { settleTx: tx, outcome: after.outcome === "open" ? undefined : after.outcome }, ctx.file);
-      const prices = after.startRound !== 0n ? ` (${Number(after.startPrice) / 1e8} -> ${Number(after.endPrice) / 1e8} USD)` : "";
+      const prices = after.startRound !== 0n && after.endRound !== 0n ? ` (${Number(after.startPrice) / 1e8} -> ${Number(after.endPrice) / 1e8} USD)` : "";
       out.push({ callId: id, action: "settled", tx, link: hashscan.tx(tx), note: `${after.outcome.toUpperCase()}${prices} via ${how}` });
     } catch (e) {
       out.push({ callId: id, action: /AlreadySettled/.test((e as Error).message) ? "skip" : "error", note: (e as Error).message });
@@ -534,7 +658,7 @@ export type StatusResult = {
   market: string | null;
   file: string;
   stats: { posted: number; hits: number; misses: number; voids: number; unrevealed: number; earnedHbar: number; slashedHbar: number; owedHbar: number };
-  calls: { callId: string | null; direction: "up" | "down"; status: string; buyers: number | null; sealed: boolean; expiry: number | null; next: string | null; post: string | null }[];
+  calls: { callId: string | null; contract: string; direction: "up" | "down"; status: string; buyers: number | null; sealed: boolean; expiry: number | null; next: string | null; post: string | null }[];
 };
 
 /** Your on-chain record (`sellerStats`) and each local call's live state. */
@@ -549,8 +673,9 @@ export async function status(ctx: SellCtx, limit = 20): Promise<StatusResult> {
     let buyers: number | null = null;
     let expiry: number | null = null;
     let next: string | null = null;
+    const esc = escrowOf(ctx, c.contract);
     if (id) {
-      const cc = await ctx.escrow.getCall(id);
+      const cc = await esc.getCall(id);
       buyers = cc.buyers;
       expiry = cc.expiry;
       if (cc.outcome !== "open") {
@@ -559,11 +684,11 @@ export async function status(ctx: SellCtx, limit = 20): Promise<StatusResult> {
       } else if (t < cc.buyDeadline) st = "open (buy window)";
       else if (t < cc.expiry) st = "running";
       else st = cc.revealed ? "expired, revealed" : "expired, unrevealed";
-      if (cc.outcome === "open" && !c.sealed && t < cc.expiry) next = `sell seal ${id}`;
-      else if (cc.outcome === "open" && !cc.revealed && t >= cc.expiry && t < cc.revealDeadline) next = `sell reveal ${id}`;
-      else if (cc.outcome === "open" && t >= cc.expiry + 10 && (cc.revealed || t >= cc.revealDeadline)) next = `sell settle ${id}`;
+      if (cc.outcome === "open" && !c.sealed && t < cc.expiry && !isV1(esc)) next = `${RUN} sell seal ${id}`;
+      else if (cc.outcome === "open" && !cc.revealed && t >= cc.expiry && t < cc.revealDeadline) next = `${RUN} sell reveal ${id}`;
+      else if (cc.outcome === "open" && t >= cc.expiry + 10 && (cc.revealed || t >= cc.revealDeadline)) next = `${RUN} sell settle ${id}`;
     }
-    calls.push({ callId: id, direction: c.up ? "up" : "down", status: st, buyers, sealed: Boolean(c.sealed), expiry, next, post: c.tx ? hashscan.tx(c.tx) : null });
+    calls.push({ callId: id, contract: isV1(esc) ? `${esc.address} (v1)` : esc.address, direction: c.up ? "up" : "down", status: st, buyers, sealed: Boolean(c.sealed), expiry, next, post: c.tx ? hashscan.tx(c.tx) : null });
   }
   return {
     account: ctx.account.id,
@@ -617,11 +742,14 @@ const printSteps = (rs: StepResult[]) => {
 const out = (o: unknown) => console.log(JSON.stringify(o, null, 2));
 
 export const SELL_USAGE = `usage: sell <command>
-  post <up|down> [--bond <hbar>]       post a sealed call (bond per buyer, default and minimum 0.6; 3 buyer slots + 0.1 listing fee)
+  post <up|down> [--bond <hbar>]       post a sealed call (bond per buyer, default and minimum 0.6; 3 buyer slots + 0.1 listing fee
+                                        + ~0.5 gas: about 2.4 HBAR at the default bond, checked before sending)
                                         up/down is measured from the first Chainlink round AFTER your post to the price in force at expiry
   seal <callId>                         (re)send a call's secret to the market
-  reveal <callId|all>                   reveal your expired, unrevealed calls (the contract rejects a reveal before expiry)
+  reveal <callId|all>                   reveal your expired, unrevealed calls (the contract rejects a reveal before expiry; if a call
+                                        has buyers and you haven't, the market reveals for you about a minute after expiry)
   settle <callId|all>                   settle expired calls (permissionless; the market only settles calls with buyers)
+                                        calls on the retired CallEscrow v1 (ids below 1000) are revealed and settled on v1
   status                                your on-chain record and your calls
   register <label> "<description>" [--url https://…]   get <label>.<root> on ENS (after your first call)
   add --json for machine output`;
@@ -635,7 +763,7 @@ export const sellCommands: Record<string, (args: string[]) => Promise<void>> = {
     const ctx = await sellContext(json ? () => {} : console.log);
     const r = await postCall(ctx, dir === "up", flag(args, "--bond") ?? "0.6");
     if (json) return out(r);
-    console.log(`\ncall #${r.callId} ${dir.toUpperCase()}  bond ${r.bondHbar} HBAR/buyer  sent ${r.valueHbar} HBAR\n  post ${r.link}\n  ${r.sealNote}\n  secret saved in ${ctx.file}\n  after expiry: sell reveal ${r.callId} && sell settle ${r.callId}`);
+    console.log(`\ncall #${r.callId} ${dir.toUpperCase()}  bond ${r.bondHbar} HBAR/buyer  sent ${r.valueHbar} HBAR\n  post ${r.link}\n  ${r.sealNote}\n  secret saved in ${tildePath(ctx.file)}\n  after expiry: ${RUN} sell reveal ${r.callId} && ${RUN} sell settle ${r.callId} (if you don't reveal, the market reveals for you about a minute after expiry when the call has buyers)`);
   },
   async seal(args) {
     const [id] = positional(args);
@@ -661,7 +789,7 @@ export const sellCommands: Record<string, (args: string[]) => Promise<void>> = {
     console.log(`seller ${r.account} (${r.evm})  contract ${r.contract}  market ${r.market ?? "(not found)"}`);
     console.log(`record: ${s.posted} posted, ${s.hits} hit, ${s.misses} miss (${s.unrevealed} unrevealed), ${s.voids} void; earned ${s.earnedHbar} HBAR, slashed ${s.slashedHbar} HBAR${s.owedHbar ? `, owed ${s.owedHbar} HBAR` : ""}\n`);
     for (const c of r.calls) console.log(`#${String(c.callId ?? "?").padEnd(5)} ${c.direction.padEnd(4)} ${c.status.padEnd(20)} buyers ${c.buyers ?? "-"}  ${c.sealed ? "sealed" : "NOT sealed"}${c.next ? `  next: ${c.next}` : ""}`);
-    if (!r.calls.length) console.log(`no calls in ${r.file}`);
+    if (!r.calls.length) console.log(`no calls in ${tildePath(r.file)}`);
   },
   async register(args) {
     const [label, description] = positional(args);

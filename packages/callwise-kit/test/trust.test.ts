@@ -236,3 +236,16 @@ describe("local state (temp HOME)", () => {
     await expect(loadAccount({ HEDERA_PRIVATE_KEY: key }, { resolve: false })).rejects.toThrow(/HEDERA_ACCOUNT_ID/);
   });
 });
+
+describe("verify: unknown ids and the header", () => {
+  it("an id past the last call says so instead of dumping the revert", async () => {
+    const chain = { ...mockChain(fakeCall()), getCall: async () => { throw Object.assign(new Error("execution reverted (unknown custom error)"), { code: "CALL_EXCEPTION" }); } };
+    await expect(verifyCall("99999", { chain })).rejects.toThrow("no call #99999 on CallEscrow v1 or v2");
+  });
+  it("without a receipt, a sealed call reads 'direction hidden until reveal', and the cover is shown in HBAR", async () => {
+    const r = await verifyCall("7", { chain: mockChain(fakeCall({ buyers: [] })) });
+    expect(formatReport(r).split("\n")[0]).toMatch(/^call #7  direction hidden until reveal  state: sealed/);
+    const mine = await verifyCall("7", { chain: mockChain(fakeCall(), [ev("Covered", [7n, ME, COVER])]), you: ME, sold: { up: true, salt: SALT } });
+    expect(byId(mine, "cover")?.detail).toMatch(/Covered\(7, you, 0\.6 HBAR\)/);
+  });
+});

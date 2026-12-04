@@ -103,7 +103,7 @@ describe("purchase() under the cap", () => {
   it("refuses over the cap before calling the market", async () => {
     process.env.CALLWISE_MAX_SPEND = "0.5";
     const buy = vi.fn();
-    await expect(purchase(m, "1", { account: acct, deps: { buyCall: buy as never } })).rejects.toThrow(/spend cap reached/);
+    await expect(purchase(m, "1", { account: acct, trustApi: true, deps: { buyCall: buy as never } })).rejects.toThrow(/spend cap reached/);
     expect(buy).not.toHaveBeenCalled();
   });
   it("a signed buy that the market refunds (proven) frees the cap; an unproven one doesn't", async () => {
@@ -111,10 +111,10 @@ describe("purchase() under the cap", () => {
       o.onSigned?.(100_000_000n);
       throw new BuyError("cover failed", false, "0.0.9@1.1", refundTx);
     }) as never;
-    await expect(purchase(m, "1", { account: acct, deps: { buyCall: failing("r@1.1"), refundProven: async () => true } })).rejects.toThrow();
+    await expect(purchase(m, "1", { account: acct, trustApi: true, deps: { buyCall: failing("r@1.1"), refundProven: async () => true } })).rejects.toThrow();
     expect(spentLast24h().hbar).toBe(0);
-    await expect(purchase(m, "1", { account: acct, deps: { buyCall: failing("r@1.1"), refundProven: async () => false } })).rejects.toThrow();
-    await expect(purchase(m, "2", { account: acct, deps: { buyCall: failing(undefined), refundProven: async () => true } })).rejects.toThrow();
+    await expect(purchase(m, "1", { account: acct, trustApi: true, deps: { buyCall: failing("r@1.1"), refundProven: async () => false } })).rejects.toThrow();
+    await expect(purchase(m, "2", { account: acct, trustApi: true, deps: { buyCall: failing(undefined), refundProven: async () => true } })).rejects.toThrow();
     expect(spentLast24h().hbar).toBe(2);
   });
 });
