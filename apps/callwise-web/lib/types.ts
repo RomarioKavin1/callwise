@@ -1,7 +1,7 @@
 // Shapes the Callwise market API returns (apps/callwise-market/src/api.ts). Times from the API are unix
 // seconds unless the field name says ISO; money is HBAR unless the field name says Usd.
 
-/** Settlement result. HIT pays the seller; MISS refunds the buyer plus the seller's bond; VOID refunds both. */
+/** Settlement result. HIT pays the seller; MISS pays the buyer cover + bond; VOID returns the cover to the buyer. */
 export type Result = "hit" | "miss" | "void";
 
 export type OnchainRecord = {
@@ -22,6 +22,8 @@ export type Seller = {
   /** Full ENS name. */
   ens: string;
   strategy: string;
+  /** Run from one of our own accounts (house sellers, or a test seller). */
+  house?: boolean;
   /** The seller's record from `sellerStats` on the contract (null if the market could not read it). */
   onchain: OnchainRecord | null;
   priceUsd: number | null;
@@ -44,6 +46,8 @@ export type Call = {
   bondHbar: number;
   buyers: number;
   maxBuyers: number;
+  /** The market can sell it (sealed with the market, standard terms). */
+  buyable?: boolean;
   links: CallLinks;
   market: string;
   revealAt: string;

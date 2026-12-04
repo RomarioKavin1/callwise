@@ -2,25 +2,25 @@ import { describe, expect, it } from "vitest";
 import { breakEvenP, buyerEV, posteriorP, rankCalls } from "callwise-kit";
 import { swapSize, sideFor } from "../src/trade.ts";
 
-describe("EV maths (spec: EV = (1-p)*0.2 - p*1.0 + p*tradeEdge, p ~ Beta(1,1) posterior)", () => {
-  it("prior seller (0/0) at tradeEdge 0.5 is +0.05 HBAR", () => {
+describe("EV maths (EV = p*(edge - price) + (1-p)*(cover + bond - price - edge), p ~ Beta(1,1) posterior)", () => {
+  it("a prior seller (0/0) is not worth buying at tradeEdge 2", () => {
     expect(posteriorP(0, 0)).toBe(0.5);
-    expect(buyerEV(posteriorP(0, 0), 0.5)).toBeCloseTo(-0.15, 10);
+    expect(buyerEV(posteriorP(0, 0), 2)).toBeCloseTo(-0.4, 10);
   });
   it("blind buyer with no trade edge loses 0.4 per call", () => {
     expect(buyerEV(0.5, 0)).toBeCloseTo(-0.4, 10);
   });
-  it("EV falls as the seller gets better unless the trade edge exceeds the cover payout gap", () => {
-    expect(buyerEV(posteriorP(8, 2), 0.5)).toBeLessThan(buyerEV(posteriorP(2, 8), 0.5));
-    expect(buyerEV(0.9, 2)).toBeGreaterThan(buyerEV(0.1, 2)); // tradeEdge > 1.2: good sellers win
+  it("EV rises with the seller's hit rate once the trade matters", () => {
+    expect(buyerEV(posteriorP(8, 2), 2)).toBeGreaterThan(buyerEV(posteriorP(2, 8), 2));
+    expect(buyerEV(posteriorP(8, 2), 2)).toBeGreaterThan(0);
   });
   it("break-even p makes EV zero", () => {
-    for (const te of [0, 0.25, 0.5, 1]) expect(buyerEV(breakEvenP(te), te)).toBeCloseTo(0, 10);
+    for (const te of [1.5, 2, 3]) expect(buyerEV(breakEvenP(te), te)).toBeCloseTo(0, 10);
   });
-  it("rankCalls picks the highest EV open call", () => {
-    const c = (id: string, seller: string) => ({ id, seller, sellerEvm: "0x", sellerEns: null, status: "open" as const, expiry: 9e9, buyDeadline: 9e9, priceHbar: 1, coverHbar: 0.8, bondHbar: 0.8, buyers: 0, maxBuyers: 3 });
-    const r = rankCalls([c("1", "a"), c("2", "b")], [{ label: "a", hits: 5, misses: 0 }, { label: "b", hits: 0, misses: 5 }], 0.5);
-    expect(r[0].callId).toBe("2");
+  it("rankCalls puts the better seller first", () => {
+    const c = (id: string, seller: string) => ({ id, seller, sellerEvm: "0x", sellerEns: null, status: "open" as const, expiry: 9e9, buyDeadline: 9e9, priceHbar: 1, coverHbar: 0.6, bondHbar: 0.6, buyers: 0, maxBuyers: 3 });
+    const r = rankCalls([c("1", "a"), c("2", "b")], [{ label: "a", hits: 5, misses: 0 }, { label: "b", hits: 0, misses: 5 }], 2);
+    expect(r[0].callId).toBe("1");
   });
 });
 

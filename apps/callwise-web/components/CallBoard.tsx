@@ -1,9 +1,9 @@
-// The call board: the page's one blue "desktop". Seller windows on the left (ENS name, on-chain record,
-// Wilson bound, implied confidence, price), the sealed calls window on the right. Countdowns tick on the client only.
+// The call board. Seller cards on the left (ENS name, pitch, on-chain right/wrong record, recent streak, price),
+// the sealed calls on the right (buy window or reveal countdown). Countdowns tick on the client only.
 import { ensProfile } from "@/lib/config";
 import { content } from "@/lib/content";
 import type { Call, Seller, Source, Sourced } from "@/lib/types";
-import { Ext, SourceTag, hbar, pct, usd } from "./bits";
+import { Ext, SourceTag, hbar, usd } from "./bits";
 import { Deco } from "./Deco";
 import { Pixel } from "./Pixel";
 import { Countdown } from "./time";
@@ -38,9 +38,16 @@ function SellerCard({ s, source }: { s: Seller; source: Source }) {
           <EnsName name={s.ens} source={source} />
         </span>
       </div>
-      <p className="seller-rate" title={c.wilsonHint}>
-        <strong>{r ? r.wilson.toFixed(2) : "–"}</strong> <span>{c.wilson}</span>
+      <p className="seller-rate" title={c.recordHint}>
+        <strong>{r && r.hits + r.misses > 0 ? `${Math.round((100 * r.hits) / (r.hits + r.misses))}%` : "–"}</strong>{" "}
+        <span>{r ? c.ofRight(r.hits, r.hits + r.misses) : c.noRecord}</span>
+        {s.house && (
+          <span className="seller-house" title={c.houseHint}>
+            {c.house}
+          </span>
+        )}
       </p>
+      {s.strategy && <p className="seller-pitch">{s.strategy.length > 110 ? `${s.strategy.slice(0, 108)}…` : s.strategy}</p>}
       {r && (
         <p className="tally">
           <span className="tally-hit">
@@ -69,19 +76,14 @@ function SellerCard({ s, source }: { s: Seller; source: Source }) {
             {s.priceUsd !== null && <span className="quiet"> ≈{usd(s.priceUsd)}</span>}
           </dd>
         </div>
-        {r && (
-          <div title={c.confidenceHint}>
-            <dt>{c.confidence}</dt>
-            <dd>{pct(r.confidence)}</dd>
-          </div>
-        )}
       </dl>
     </li>
   );
 }
 
 function CallRow({ call, now }: { call: Call; now: number }) {
-  const buyOpen = call.status === "open" && call.buyDeadline * 1000 > now;
+  const buyOpen = call.status === "open" && call.buyable !== false && call.buyers < call.maxBuyers && call.buyDeadline * 1000 > now;
+  const until = buyOpen ? new Date(call.buyDeadline * 1000).toISOString() : call.revealAt;
   return (
     <li className="call">
       <span className="call-lock" aria-hidden="true">
@@ -91,19 +93,25 @@ function CallRow({ call, now }: { call: Call; now: number }) {
         <span className="call-market">{call.market}</span>
         <span className="call-seller">{call.sellerEns ?? call.seller}</span>
         <span className="call-sealed">
-          {c.buyers(call.buyers, call.maxBuyers)}
-          {buyOpen && <span className="call-open"> · {c.buyOpen}</span>}
+          {c.buyers(call.buyers, call.maxBuyers)} ·{" "}
+          {buyOpen ? (
+            <a href="#builders" className="call-open">
+              {c.howToBuy}
+            </a>
+          ) : (
+            <span className="quiet">{c.closed}</span>
+          )}
         </span>
       </span>
       <span className="call-price">{hbar(call.priceHbar)}</span>
       <span className="call-time">
-        <span className="sr-only">{c.reveals}</span>
+        <span className="call-when">{buyOpen ? c.buyCloses : c.reveals}</span>
         {call.links.post ? (
           <a href={call.links.post} target="_blank" rel="noreferrer noopener" className="cd-link" aria-label={`Sealed call ${call.id} on HashScan`}>
-            <Countdown iso={call.revealAt} due={c.due} />
+            <Countdown iso={until} due={buyOpen ? c.closed : c.due} />
           </a>
         ) : (
-          <Countdown iso={call.revealAt} due={c.due} />
+          <Countdown iso={until} due={buyOpen ? c.closed : c.due} />
         )}
       </span>
     </li>

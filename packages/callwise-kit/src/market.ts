@@ -145,13 +145,15 @@ export function rankCalls(calls: ApiCall[], sellers: Pick<SellerView, "label" | 
     .sort((a, b) => b.ev - a.ev || b.buyWindowS - a.buyWindowS);
 }
 
-export const defaultTradeEdge = () => Number(process.env.CALLWISE_TRADE_EDGE ?? 0.5);
+/** What one correct call is worth to the buyer's trading (HBAR); set CALLWISE_TRADE_EDGE for your book. */
+export const defaultTradeEdge = () => Number(process.env.CALLWISE_TRADE_EDGE ?? 2);
 
 /** Quote one call (`callId`) or the best open one (`"best"`). */
 export async function quote(m: Market, which: string = "best", tradeEdge = defaultTradeEdge(), self = process.env.HEDERA_ACCOUNT_ID): Promise<{ quote: Quote | null; ranked: Quote[] }> {
   const [calls, sellers] = await Promise.all([getCalls(m, "open"), listSellers(m)]);
   const ranked = rankCalls(calls, sellers, tradeEdge, undefined, self);
-  const q = which === "best" ? (ranked[0] ?? null) : (ranked.find((r) => r.callId === String(which)) ?? null);
+  // "best" only ever picks a positive-EV call; a call asked for by id is returned whatever its EV (the caller warns).
+  const q = which === "best" ? (ranked.find((r) => r.ev > 0) ?? null) : (ranked.find((r) => r.callId === String(which)) ?? null);
   return { quote: q, ranked };
 }
 

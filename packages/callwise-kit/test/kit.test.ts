@@ -6,9 +6,11 @@ import { checkTerms, parseKey } from "../src/buy.ts";
 
 describe("ev", () => {
   it("matches the spec formula", () => {
-    // EV = (1-p)*0.2 - p*1.0 + p*tradeEdge  (price 1.0, cover 0.6, bond 0.6)
+    // EV = p*(edge - 1) + (1-p)*(0.2 - edge)  (price 1.0, cover 0.6, bond 0.6)
     expect(buyerEV(0.5, 0)).toBeCloseTo(-0.4, 10); // blind buyer loses 0.4
-    expect(buyerEV(0.5, 0.5)).toBeCloseTo(-0.15, 10);
+    expect(buyerEV(0.5, 0.5)).toBeCloseTo(-0.4, 10); // a coin flip is worth nothing to trade on either
+    expect(buyerEV(0.8, 2)).toBeCloseTo(0.44, 10);
+    expect(buyerEV(0.9, 2)).toBeGreaterThan(buyerEV(0.6, 2)); // better sellers are worth more
     expect(buyerEV(0, 0)).toBeCloseTo(0.2, 10);
     expect(buyerEV(1, 0)).toBeCloseTo(-1, 10);
   });
@@ -17,8 +19,10 @@ describe("ev", () => {
     expect(posteriorP(3, 1)).toBeCloseTo(4 / 6);
   });
   it("break-even p", () => {
-    expect(buyerEV(breakEvenP(0.5), 0.5)).toBeCloseTo(0, 10);
-    expect(breakEvenP(0)).toBeCloseTo(0.2 / 1.2);
+    expect(breakEvenP(2)).toBeCloseTo(1.8 / 2.8, 10); // ~64 %
+    expect(buyerEV(breakEvenP(2), 2)).toBeCloseTo(0, 10);
+    expect(breakEvenP(1)).toBe(1); // a call that costs what acting on it earns is never worth buying
+    expect(breakEvenP(0.5)).toBe(1);
   });
   it("wilson", () => {
     expect(wilsonLower(0, 0)).toBe(0);
@@ -36,10 +40,10 @@ describe("ranking", () => {
     const r = rankCalls(
       [call("1", "good"), call("2", "bad"), call("3", "bad", { buyers: 3 }), call("4", "bad", { buyDeadline: now + 10 }), call("5", "bad", { status: "closed" })],
       [{ label: "good", hits: 9, misses: 1 }, { label: "bad", hits: 1, misses: 9 }],
-      0.5,
+      2,
       now,
     );
-    expect(r.map((q) => q.callId)).toEqual(["2", "1"]);
+    expect(r.map((q) => q.callId)).toEqual(["1", "2"]); // the better seller is worth more once the trade counts
     expect(r[0].ev).toBeGreaterThan(0);
     expect(r[0].confidence).toBe(0.5);
   });

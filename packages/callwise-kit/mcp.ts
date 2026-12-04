@@ -23,7 +23,7 @@ server.registerTool(
   "list_sellers",
   {
     description:
-      "List Callwise sellers (discovered via ENS) with their on-chain record (hits/misses), Wilson lower bound, Beta(1,1) posterior hit probability and implied confidence (bond / (bond + cover)).",
+      "List Callwise sellers (discovered via ENS) with their on-chain record (hits/misses), and p = (hits+1)/(n+2), the estimated chance the seller is right.",
     inputSchema: {},
   },
   async () => {
@@ -40,10 +40,10 @@ server.registerTool(
   "quote",
   {
     description:
-      "Quote an open Callwise call without paying: EV in HBAR = (1-p)*(cover+bond-price) - p*price + p*tradeEdge, p from the seller's on-chain record. A call is 1 HBAR; a miss pays back cover + bond (1.2 HBAR at the current terms). Pass callId or 'best'.",
+      "Quote an open Callwise call without paying: EV in HBAR = p*(tradeEdge - price) + (1-p)*(cover + bond - price - tradeEdge), i.e. the trade you make on the call counts both ways, p from the seller's on-chain record. A call is 1 HBAR; a miss pays back cover + bond (1.2 HBAR at the current terms). Pass callId or 'best'.",
     inputSchema: {
       callId: z.string().default("best").describe("A call id, or 'best' for the highest-EV open call"),
-      tradeEdge: z.number().min(0).max(10).optional().describe("HBAR value to you of acting on a correct call (default 0.5)"),
+      tradeEdge: z.number().min(0).max(10).optional().describe("HBAR your trading gains on a right call (and loses on a wrong one); default 2"),
     },
   },
   async ({ callId, tradeEdge }) => {
@@ -137,7 +137,7 @@ server.registerTool(
       "Sell a Callwise call: post a sealed HBAR/USD up-or-down call on the CallEscrow contract from HEDERA_ACCOUNT_ID, locking bond x 3 buyer slots + a 0.1 HBAR listing fee (about 1.9 HBAR at the default bond), then hand the market the secret so buyers can buy it. HIT: you earn each buyer's 0.6 HBAR cover. MISS: each buyer gets cover + your bond per buyer. The secret is saved to ~/.callwise/seller-calls.json first. Spends real testnet HBAR.",
     inputSchema: {
       direction: z.enum(["up", "down"]).describe("Your call: HBAR/USD higher (up) or lower (down) than now at expiry (1 h)"),
-      bond: z.number().min(0.6).max(10).optional().describe("Bond per buyer in HBAR (default 0.6, the minimum); higher = more confidence"),
+      bond: z.number().min(0.6).max(10).optional().describe("Bond per buyer in HBAR (default 0.6, the minimum); a bigger bond means you lose more when wrong"),
     },
   },
   async ({ direction, bond }) => {

@@ -25,9 +25,10 @@ const num = (k: string, d: number) => (process.env[k] !== undefined && process.e
 export const CFG = {
   everyMin: num("CALLWISE_BUYER_EVERY_MIN", 5), // must be shorter than the 15 min buy window
   /** Assumed HBAR value of acting on a correct call (see README: an assumption, not data). */
-  // Value (HBAR) of acting on a right call. Assumption: a ~300 HBAR book x ~0.5 % average 1 h move = ~1.5 HBAR.
+  // Value (HBAR) of acting on a right call (and lost on a wrong one). Assumption: a ~400 HBAR book x ~0.5 % average
+  // 1 h move = ~2 HBAR. Break-even hit rate at the 0.6/0.6 terms is then ~64 %, so weaker sellers are skipped.
   // The live testnet swap is capped at 2 HBAR, so the trade is a proxy for that book, not the book itself.
-  tradeEdge: num("CALLWISE_TRADE_EDGE", 1.5),
+  tradeEdge: num("CALLWISE_TRADE_EDGE", 2),
   /** Swap size = capHbar * implied confidence, never above capHbar. */
   swapCapHbar: num("CALLWISE_BUYER_SWAP_CAP_HBAR", 2),
   slippageBps: num("CALLWISE_BUYER_SLIPPAGE_BPS", 500),

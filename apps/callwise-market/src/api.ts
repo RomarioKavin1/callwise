@@ -5,7 +5,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { HTTPFacilitatorClient, x402HTTPResourceServer, x402ResourceServer } from "@x402/core/server";
 import { ExactHederaScheme } from "@x402/hedera/exact/server";
-import { DEMO, ECON, HORIZON_S, PORT, TESTNET, hashscanContract, hashscanTopic, log } from "./config.ts";
+import { DEMO, ECON, HORIZON_S, PORT, TESTNET, hashscanContract, hashscanTopic, houseSet, log } from "./config.ts";
 import type { CallwiseAgent, SellerName } from "./agent.ts";
 import { SELLER_NAMES } from "./agent.ts";
 import { latestRound } from "./escrow.ts";
@@ -15,6 +15,8 @@ import { hasSecret, isBuyable, isRejection, termsProblem } from "./outside.ts";
 import { payerFromPaymentResponse } from "./payer.ts";
 import { sellerRecord } from "./stats.ts";
 import type { CallRec } from "./store.ts";
+
+const HOUSE = houseSet();
 
 const ORIGIN = process.env.CALLWISE_CORS_ORIGIN || "*";
 const BUY_PER_IP_PER_MIN = Number(process.env.CALLWISE_BUY_PER_IP_PER_MIN || 10);
@@ -68,7 +70,7 @@ export function callView(c: CallRec, root: string | null, px: number | null, out
     seller: label ?? c.seller,
     sellerEvm: c.seller,
     sellerEns: label && root ? `${label}.${root}` : null,
-    house: Boolean(c.sellerName),
+    house: Boolean(c.sellerName) || HOUSE.has(c.seller.toLowerCase()),
     status,
     buyable: isBuyable(c, status),
     commit: c.commit,
@@ -279,7 +281,8 @@ export function startApi(agent: CallwiseAgent, port = PORT): Server {
         ens: root ? `${o.label}.${root}` : o.label,
         account: o.account ?? null,
         evm: o.evm,
-        house: false,
+        // An outside seller run from one of our own accounts (e.g. a test) is labelled house, never outside.
+        house: [o.evm, o.account].some((x) => x && HOUSE.has(String(x).toLowerCase())),
         strategy: e?.description || o.description,
         onchain: rec,
         ensRecords: e ? { wilson: e.wilson, stats: e.stats, confidence: e.confidence, asof: e.asof, proof: e.proof, description: e.description } : null,

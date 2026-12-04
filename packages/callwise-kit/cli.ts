@@ -82,17 +82,17 @@ export const commands: Record<string, Command> = {
 
   list: {
     usage: "list",
-    help: "sellers with their on-chain record and implied confidence",
+    help: "sellers, with their on-chain record (hits and misses)",
     async run(_a, { json }) {
       const m = await market("list");
       const sellers = await K.listSellers(m);
       if (json) return out({ market: m.api, via: via(m), sellers });
       console.log(`market ${m.api || "(no endpoint yet)"}  (via ${via(m)})\n`);
-      console.log("seller  ENS name                          record (hit/miss)  hit rate  wilson  p(post)  implied conf  source");
+      console.log("seller  ENS name                          record (hit/miss)  hit rate  p(right)  source");
       for (const s of sellers) {
-        console.log(`${s.label.padEnd(7)} ${(s.ens ?? "-").padEnd(33)} ${`${s.hits}/${s.misses}`.padStart(10)}       ${pct(s.settled ? s.hitRate : null)}   ${pct(s.wilson)}  ${pct(s.p)}   ${pct(s.confidence)}       ${s.source}`);
+        console.log(`${s.label.padEnd(7)} ${(s.ens ?? "-").padEnd(33)} ${`${s.hits}/${s.misses}`.padStart(10)}       ${pct(s.settled ? s.hitRate : null)}   ${pct(s.p)}    ${s.source}`);
       }
-      console.log(`\np(post) = Beta(1,1) posterior (hits+1)/(n+2). Implied confidence = bond / (bond + cover).`);
+      console.log(`\np(right) = (hits+1)/(n+2), the seller's hit rate with a little caution for small records.`);
     },
   },
 
@@ -104,9 +104,9 @@ export const commands: Record<string, Command> = {
       const te = K.defaultTradeEdge();
       const { quote: q, ranked } = await K.quote(m, arg, te, selfId());
       if (json) return out({ market: m.api, via: via(m), tradeEdge: te, breakEvenP: K.breakEvenP(te), chosen: q, ranked });
-      console.log(`market ${m.api} (via ${via(m)}); tradeEdge ${te} HBAR, break-even p ${K.breakEvenP(te).toFixed(3)}\n`);
+      console.log(`market ${m.api} (via ${via(m)})\nworth buying only from sellers right more than ${pct(K.breakEvenP(te)).trim()} of the time (CALLWISE_TRADE_EDGE=${te}: what one right call is worth to your trading, in HBAR)\n`);
       if (!ranked.length) console.log("no open calls with a free slot right now (sellers post about every 30 min; the buy window is the first 15 min)");
-      for (const r of ranked) console.log(`#${r.callId.padEnd(4)} ${r.seller.padEnd(7)} p ${r.p.toFixed(3)}  EV ${r.ev >= 0 ? "+" : ""}${r.ev.toFixed(3)} HBAR  conf ${pct(r.confidence)}  slots ${r.slotsLeft}  window ${rel(r.buyWindowS)}`);
+      for (const r of ranked) console.log(`#${r.callId.padEnd(4)} ${r.seller.padEnd(7)} p ${r.p.toFixed(3)}  EV ${r.ev >= 0 ? "+" : ""}${r.ev.toFixed(3)} HBAR  ${r.ev > 0 ? "worth it " : "skip     "}  slots ${r.slotsLeft}  window ${rel(r.buyWindowS)}`);
     },
   },
 
@@ -119,7 +119,8 @@ export const commands: Record<string, Command> = {
       const m = await market("buy");
       const te = K.defaultTradeEdge();
       const { quote: q } = await K.quote(m, arg, te, acct.id);
-      if (!q) throw new Error(arg === "best" ? "no open call with a free slot right now; sellers post about every 30 min" : `call ${arg} is not open, has no free slot, or you already hold it`);
+      if (!q) throw new Error(arg === "best" ? `no open call worth buying right now (needs a seller right more than ${pct(K.breakEvenP(te)).trim()} of the time; see: callwise quote). A new call comes about every 30 min` : `call ${arg} is not open, has no free slot, or you already hold it`);
+      if (q.ev <= 0 && !json) console.log(`warning: call #${q.callId} has negative expected value for you (EV ${q.ev} HBAR); buying anyway because you asked for it by id`);
       const log = json ? () => {} : (s: string) => console.log(s);
       log(`buying call #${q.callId} from ${q.seller} (p ${q.p}, EV ${q.ev} HBAR at tradeEdge ${te}) as ${acct.id} (${acct.source === "env" ? "env key" : "local wallet"})...`);
       const p = await K.purchase(m, q.callId, { account: acct, log, waitPaymentLinkMs: 60_000 });
