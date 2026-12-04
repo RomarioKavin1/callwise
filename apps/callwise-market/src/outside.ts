@@ -71,7 +71,7 @@ export function termsProblem(c: Pick<CallRec, "coverPerBuyer" | "bondPerBuyer" |
 export const hasSecret = (c: Pick<CallRec, "up" | "salt">) => c.up !== undefined && c.salt !== undefined;
 
 /** Can a buyer pay for this call right now? (open, a free slot, the secret held, standard terms or a house call) */
-export const isBuyable = (c: CallRec, status: string) => status === "open" && !c.notBuyable && hasSecret(c) && (Boolean(c.sellerName) || termsProblem(c) === null);
+export const isBuyable = (c: CallRec, status: string) => status === "open" && c.v !== 1 && !c.notBuyable && hasSecret(c) && (Boolean(c.sellerName) || termsProblem(c) === null);
 
 // ---------------------------------------------------------------- register
 

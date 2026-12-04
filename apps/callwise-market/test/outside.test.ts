@@ -1,3 +1,4 @@
+import { isBuyable as isBuyableV } from "../src/outside.ts";
 // Outside sellers: seal verification, the buy refusal for unsealed calls, and register validation. No network:
 // the chain is a fake, and the API runs on an ephemeral local port with a stub agent.
 import type { AddressInfo } from "node:net";
@@ -370,5 +371,13 @@ describe("buy slot reservations (fix 2)", () => {
     } finally {
       server.close();
     }
+  });
+});
+
+describe("v1 history", () => {
+  it("a call left open on the retired v1 contract is never shown as buyable", () => {
+    const c = { id: "29", v: 1, sellerName: "newsy", up: true, salt: "0x1", buyers: [] } as unknown as import("../src/store.ts").CallRec;
+    expect(isBuyableV(c, "open")).toBe(false);
+    expect(isBuyableV({ ...c, id: "1001", v: 2 }, "open")).toBe(true);
   });
 });
