@@ -19,10 +19,18 @@ export function Hero({ call }: { call: Call | null }) {
   return (
     <section className="hero" aria-labelledby="hero-title">
       <div className="tile tile--leak">
-        <div className="logo-pill">
-          <Deco kind="orbit" motion="none" className="logo-orbit" />
-          <span className="logo-word">callwise</span>
-          <span className="logo-sub">{h.kicker}</span>
+        {/* The pill threads through the ring: one ring behind it, and the ring's left half again in front. */}
+        <div className="logo">
+          <span className="logo-ring logo-ring--back" aria-hidden="true">
+            <Deco kind="orbit" motion="none" className="logo-orbit" />
+          </span>
+          <div className="logo-pill">
+            <span className="logo-word">callwise</span>
+            <span className="logo-sub">{h.kicker}</span>
+          </div>
+          <span className="logo-ring logo-ring--front" aria-hidden="true">
+            <Deco kind="orbit" motion="none" className="logo-orbit" />
+          </span>
         </div>
         <ul className="micro-list">
           {h.proof.map((p) => (

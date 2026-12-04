@@ -2049,7 +2049,6 @@ body::after {
   z-index: 1;
   display: grid;
   justify-items: center;
-  margin-top: clamp(4rem, 10vh, 7rem);
   padding: 0.7rem 1.6rem 0.55rem;
   border: 1px solid rgba(255, 255, 255, 0.55);
   border-radius: 999px;
@@ -2057,15 +2056,37 @@ body::after {
   box-shadow:
     0 18px 30px -14px rgba(0, 0, 0, 0.8),
     inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+.logo {
+  position: relative;
+  display: grid;
+  place-items: center;
+  margin-block: auto;
+  padding-block: clamp(3rem, 7vh, 4.5rem);
   rotate: -8deg;
+  isolation: isolate;
+}
+.logo > * {
+  grid-area: 1 / 1;
+}
+.logo-ring {
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.logo-ring--back {
+  z-index: 0;
+}
+.logo-ring--front {
+  z-index: 2;
+  /* Only the left half sits in front of the pill, so the ring passes over it on the left and under it on the right. */
+  clip-path: polygon(-200% -200%, 50% -200%, 50% 300%, -200% 300%);
 }
 .logo-orbit {
-  position: absolute;
-  z-index: -1;
-  inset: -45% -18%;
-  width: 136%;
+  width: clamp(13rem, 10rem + 5vw, 15.5rem);
   max-width: none;
   height: auto;
+  rotate: 84deg;
   opacity: 0.95;
 }
 .logo-word {
@@ -2551,8 +2572,8 @@ body::after {
     min-height: 23rem;
     gap: 3.4rem;
   }
-  .logo-pill {
-    margin-top: 3rem;
+  .logo {
+    padding-block: 2.6rem;
   }
   .tile--wide {
     order: -1;
