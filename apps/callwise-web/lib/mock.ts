@@ -1,5 +1,5 @@
 // DEMO DATA. Not real sellers, calls or settlements.
-// Used only when NEXT_PUBLIC_CALLWISE_API is unset or unreachable, and always shown with a
+// Used only when no market API answers (ENS has no endpoint and NEXT_PUBLIC_CALLWISE_API is unset, or it is unreachable), and always shown with a
 // "demo data" badge. Demo rows carry no transaction links, so the page never links them to HashScan.
 import type { Call, OnchainRecord, Seller, Settlement, Stats } from "./types";
 
@@ -12,7 +12,6 @@ const rec = (hits: number, misses: number, voids: number, wilson: number): Oncha
   settled: hits + misses,
   hitRate: hits + misses ? hits / (hits + misses) : 0,
   wilson,
-  confidence: 0.5,
 });
 
 export const MOCK_SELLERS: Seller[] = [

@@ -133,4 +133,33 @@ async function read(root: string): Promise<EnsRead> {
   }
 }
 
+/** `agent-endpoint[x402]` holds the buy URL template (`<api>/calls/{id}/buy`) or the API base; return the base. */
+export function apiBaseFrom(endpoint: string): string | null {
+  const e = endpoint.trim();
+  if (!/^https?:\/\/[^\s/]+/.test(e)) return null;
+  const i = e.indexOf("/calls");
+  return (i >= 0 ? e.slice(0, i) : e).replace(/\/+$/, "");
+}
+
+/** The market API base from ENS: `agent-endpoint[x402]` on the root's `callwise.market` name (default `market.<root>`). */
+async function readApi(root: string): Promise<string | null> {
+  if (!root) return null;
+  const provider = new JsonRpcProvider(RPC, 11155111, { staticNetwork: true });
+  try {
+    const ur = new Contract(UNIVERSAL_RESOLVER, ["function resolve(bytes name, bytes data) view returns (bytes, address)"], provider);
+    const market = (await texts(ur, root, ["callwise.market"]))["callwise.market"] || `market.${root}`;
+    return apiBaseFrom((await texts(ur, market, ["agent-endpoint[x402]"]))["agent-endpoint[x402]"]);
+  } catch {
+    return null;
+  } finally {
+    provider.destroy();
+  }
+}
+
+/**
+ * The market API base, read from ENS and cached for 60 s, so the page follows the market when its tunnel URL
+ * changes (the market rewrites the record on start). null when ENS can't be read or has no endpoint.
+ */
+export const readApiBase = unstable_cache(() => readApi(ENS_ROOT), ["callwise-api-base", ENS_ROOT], { revalidate: 60 });
+
 export const readEns = unstable_cache(() => read(ENS_ROOT), ["callwise-ens", ENS_ROOT], { revalidate: 60 });

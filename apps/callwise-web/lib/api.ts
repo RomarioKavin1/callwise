@@ -1,7 +1,10 @@
 import "server-only";
-// Typed fetchers for the Callwise market API. Each falls back to the labelled demo data in ./mock.ts
-// when the API is unset or fails, and says so in `source`. Demo data is never reported as live.
+// Typed fetchers for the Callwise market API. The API base comes from ENS (`agent-endpoint[x402]` on the market
+// name); NEXT_PUBLIC_CALLWISE_API is used only when ENS can't be read or has no endpoint. Each fetcher falls back
+// to the labelled demo data in ./mock.ts when no API answers, and says so in `source`. Demo data is never
+// reported as live.
 import { API } from "./config";
+import { readApiBase } from "./ens";
 import { MOCK_SELLERS, MOCK_STATS, mockCalls, mockSettlements } from "./mock";
 import type { Board, Call, Seller, Settlement, Sourced, Stats } from "./types";
 
@@ -13,9 +16,19 @@ function items<T>(body: unknown): T[] | null {
   return null;
 }
 
-async function get(path: string): Promise<unknown> {
-  if (!API) throw new Error("NEXT_PUBLIC_CALLWISE_API is not set");
-  const res = await fetch(`${API}${path}`, {
+/** Where the API base came from on this read. */
+export type ApiBase = { url: string; source: "ens" | "env" } | null;
+
+/** ENS first; the env var only when ENS fails. */
+export async function apiBase(): Promise<ApiBase> {
+  const fromEns = await readApiBase().catch(() => null);
+  if (fromEns) return { url: fromEns, source: "ens" };
+  return API ? { url: API, source: "env" } : null;
+}
+
+async function getFrom(base: ApiBase, path: string): Promise<unknown> {
+  if (!base) throw new Error("no market API: ENS has no agent-endpoint[x402] and NEXT_PUBLIC_CALLWISE_API is not set");
+  const res = await fetch(`${base.url}${path}`, {
     signal: AbortSignal.timeout(TIMEOUT_MS),
     next: { revalidate: 15 },
     headers: { accept: "application/json" },
@@ -40,6 +53,8 @@ const sealed = (c: Call) => c.status !== "settled";
 export async function getBoard(): Promise<Board> {
   const now = Date.now();
   let topics: Board["topics"] = null;
+  const base = await apiBase();
+  const get = (path: string) => getFrom(base, path);
   const [sellers, calls, settlements, stats] = await Promise.all([
     withFallback(async () => items<Seller>(await get("/sellers")), () => MOCK_SELLERS),
     withFallback(async () => items<Call>(await get("/calls"))?.filter(sealed) ?? null, () => mockCalls(now)),
@@ -54,5 +69,5 @@ export async function getBoard(): Promise<Board> {
       () => MOCK_STATS,
     ),
   ]);
-  return { sellers, calls, settlements, stats, topics, now };
+  return { sellers, calls, settlements, stats, topics, now, api: base };
 }

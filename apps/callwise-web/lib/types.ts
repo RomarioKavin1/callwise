@@ -13,7 +13,6 @@ export type OnchainRecord = {
   settled: number;
   hitRate: number;
   wilson: number;
-  confidence: number;
 };
 
 export type Seller = {
@@ -83,6 +82,8 @@ export type Board = {
   stats: Sourced<Stats>;
   /** Server time of this read, ms. */
   now: number;
+  /** The market API this read used and where its URL came from (ENS, or the env fallback). null: none. */
+  api: { url: string; source: "ens" | "env" } | null;
   /** HCS topic ids from the API, if live. */
   topics: { calls: string; ledger: string } | null;
 };
