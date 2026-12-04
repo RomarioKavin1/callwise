@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { impliedConfidence, proofString, sellerRecord, wilsonLower } from "../src/stats.ts";
+import { proofString, sellerRecord, wilsonLower } from "../src/stats.ts";
+import { statsTexts } from "../src/ens.ts";
 import { commitOf, momo, newsy } from "../src/strategy.ts";
 import { AbiCoder, keccak256 } from "ethers";
 
@@ -20,16 +21,17 @@ describe("Wilson lower bound", () => {
 
 describe("seller stats record", () => {
   const s = { posted: 7n, hits: 4n, misses: 2n, voids: 1n, unrevealed: 1n, earned: 0n, slashed: 0n };
-  it("implied confidence is bond / (bond + cover)", () => {
-    expect(impliedConfidence(80_000_000n, 80_000_000n)).toBe(0.5);
-    expect(impliedConfidence(240_000_000n, 80_000_000n)).toBe(0.75);
-    expect(impliedConfidence(0n, 0n)).toBe(0);
+  it("the ENS write carries no callwise.confidence (it was always 0.5) and no MCP endpoint", () => {
+    const rec = sellerRecord(s, { proof: "p", asof: 1, unrevealedInMisses: true });
+    expect(rec).not.toHaveProperty("confidence");
+    const texts = statsTexts(rec, { payTo: "hedera:testnet:0.0.5", x402: "https://m.example/calls/{id}/buy" });
+    expect(Object.keys(texts).sort()).toEqual(["agent-endpoint[x402]", "callwise.asof", "callwise.payTo", "callwise.proof", "callwise.stats", "callwise.wilson"]);
   });
   it("counts unrevealed as misses exactly once", () => {
-    const inMisses = sellerRecord(s, { bond: 1n, cover: 1n, proof: "p", asof: 1, unrevealedInMisses: true });
-    expect(inMisses).toMatchObject({ posted: 7, hits: 4, misses: 2, settled: 6, voids: 1, hitRate: 0.6667, confidence: 0.5, asof: 1, proof: "p" });
+    const inMisses = sellerRecord(s, { proof: "p", asof: 1, unrevealedInMisses: true });
+    expect(inMisses).toMatchObject({ posted: 7, hits: 4, misses: 2, settled: 6, voids: 1, hitRate: 0.6667, asof: 1, proof: "p" });
     expect(inMisses.wilson).toBeCloseTo(wilsonLower(4, 6), 4);
-    expect(sellerRecord(s, { bond: 1n, cover: 1n, proof: "p", unrevealedInMisses: false }).misses).toBe(3);
+    expect(sellerRecord(s, { proof: "p", unrevealedInMisses: false }).misses).toBe(3);
   });
   it("formats the proof", () => {
     expect(proofString("0.0.5", { calls: "0.0.6", ledger: "0.0.7" })).toBe("hedera:testnet:0.0.5 calls:0.0.6 ledger:0.0.7");

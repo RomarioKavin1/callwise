@@ -11,7 +11,7 @@
 import { callwiseRoot, urText, writeTexts } from "./index.ts";
 import { txLink } from "./config.ts";
 import { env } from "./env.ts";
-import { contractRecord, rootAgentContext } from "./records.ts";
+import { contractRecord, houseSellers, rootAgentContext } from "./records.ts";
 
 const args = process.argv.slice(2);
 const write = args.includes("--write");
@@ -28,7 +28,11 @@ if (live !== want) {
   // Remember what is being replaced (comma-separated, oldest first), once.
   if (live && !previous.split(",").includes(live)) record["callwise.contract.previous"] = [previous, live].filter(Boolean).join(",");
 }
-if (context && liveContext !== rootAgentContext(root)) record["agent-context"] = rootAgentContext(root);
+// The seller list in the context follows the live `callwise.sellers` record (outside sellers included).
+const listed = (await urText(root, "callwise.sellers")).split(",").map((s) => s.trim()).filter(Boolean);
+const sellers = listed.length ? await Promise.all(listed.map(async (label) => houseSellers().find((h) => h.label === label) ?? { label, description: (await urText(`${label}.${root}`, "description")) || "An outside seller." })) : houseSellers();
+const wantContext = rootAgentContext(root, sellers);
+if (context && liveContext !== wantContext) record["agent-context"] = wantContext;
 
 console.log(`root                        ${root}`);
 console.log(`callwise.contract           ${live || "(unset)"}${live === want ? "  (already current)" : `  ->  ${want}`}`);

@@ -37,7 +37,6 @@ export function statsTexts(r: SellerStatsRecord, extra: StatsExtra = {}): Record
   return {
     "callwise.stats": JSON.stringify({ posted: r.posted, hits: r.hits, misses: r.misses, voids: r.voids, unrevealed: r.unrevealed, settled: r.settled, hitRate: r.hitRate }),
     "callwise.wilson": String(r.wilson),
-    "callwise.confidence": String(r.confidence),
     "callwise.asof": String(r.asof),
     "callwise.proof": r.proof,
     ...(extra.payTo ? { "callwise.payTo": extra.payTo } : {}),

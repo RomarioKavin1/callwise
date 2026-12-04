@@ -1,7 +1,7 @@
 // Discovery (ENS first, CALLWISE_API fallback), the free market endpoints, and call ranking.
 import { KIT, RUN } from "./config.ts";
 import { apiBaseFrom, readEns, type EnsMarket } from "./ens.ts";
-import { buyerEV, impliedConfidence, posteriorP, round4 } from "./ev.ts";
+import { buyerEV, posteriorP, round4 } from "./ev.ts";
 
 export type Market = { api: string; source: "ens" | "env"; ens: EnsMarket | null; ensError?: string };
 
@@ -74,7 +74,7 @@ export type ApiSeller = {
   ens: string;
   account: string;
   evm: string;
-  onchain: { hits: number; misses: number; settled: number; hitRate: number; wilson: number; posted: number; confidence: number } | null;
+  onchain: { hits: number; misses: number; settled: number; hitRate: number; wilson: number; posted: number } | null;
 };
 
 export const getCalls = (m: Market, status = "open") => getJson<{ items: ApiCall[] }>(m, `${m.api}/calls?status=${status}`).then((r) => r.items);
@@ -98,7 +98,6 @@ export type SellerView = {
   settled: number;
   hitRate: number;
   wilson: number | null;
-  confidence: number;
   p: number;
   source: "chain (market API)" | "ENS" | "none";
 };
@@ -122,7 +121,6 @@ export async function listSellers(m: Market): Promise<SellerView[]> {
       settled,
       hitRate: settled ? round4(hits / settled) : 0,
       wilson: a?.onchain?.wilson ?? e?.wilson ?? null,
-      confidence: e?.confidence ?? a?.onchain?.confidence ?? 0.5,
       p: round4(posteriorP(hits, misses)),
       source: a?.onchain ? "chain (market API)" : e?.stats ? "ENS" : "none",
     };
@@ -136,7 +134,6 @@ export type Quote = {
   p: number;
   ev: number;
   tradeEdge: number;
-  confidence: number;
   priceHbar: number;
   coverHbar: number;
   bondHbar: number;
@@ -174,7 +171,6 @@ export function rankCalls(calls: ApiCall[], sellers: Pick<SellerView, "label" | 
         p: round4(p),
         ev: round4(ev),
         tradeEdge,
-        confidence: round4(impliedConfidence(c.bondHbar, c.coverHbar)),
         priceHbar: c.priceHbar,
         coverHbar: c.coverHbar,
         bondHbar: c.bondHbar,

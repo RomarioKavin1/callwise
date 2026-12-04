@@ -187,9 +187,5 @@ export function commitOf(seller: string, up: boolean, salt: string): string {
   return keccak256(AbiCoder.defaultAbiCoder().encode(["address", "bool", "bytes32"], [seller, up, salt]));
 }
 
-/** Implied confidence shown in ENS / on the page: bond / (bond + cover). */
-export const impliedConfidence = (bondPerBuyer: bigint, coverPerBuyer: bigint): number =>
-  Number(bondPerBuyer) / Number(bondPerBuyer + coverPerBuyer);
-
 export const hashscanTx = (consensusTimestamp: string) => `https://hashscan.io/testnet/transaction/${consensusTimestamp}`;
 export const hashscanContract = (contractId: string) => `https://hashscan.io/testnet/contract/${contractId}`;

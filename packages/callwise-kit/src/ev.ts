@@ -32,9 +32,6 @@ export function breakEvenP(tradeEdge: number, t: Terms = DEFAULT_TERMS): number 
   return Math.min(1, -miss / (hit - miss));
 }
 
-/** Implied confidence of a call: bond / (bond + cover). */
-export const impliedConfidence = (bond: number, cover: number): number => (bond + cover > 0 ? bond / (bond + cover) : 0);
-
 /** Wilson score lower bound (z = 1.96), as published to ENS `callwise.wilson`. 0 when n = 0. */
 export function wilsonLower(hits: number, n: number, z = 1.96): number {
   if (n <= 0) return 0;

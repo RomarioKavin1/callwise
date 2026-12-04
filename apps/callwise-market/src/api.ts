@@ -424,7 +424,7 @@ export function startApi(agent: CallwiseAgent, port = PORT, opts: { x402?: X402 
     for (const name of SELLER_NAMES) {
       const a = agent.sellers[name as SellerName].agent;
       const onchain = escrow ? await escrow.sellerStats(a.evm) : null;
-      const rec = onchain ? sellerRecord(onchain, { bond: ECON.bond, cover: ECON.cover, proof: agent.proof(), unrevealedInMisses: true }) : null;
+      const rec = onchain ? sellerRecord(onchain, { proof: agent.proof(), unrevealedInMisses: true }) : null;
       const e = ens?.sellers?.find((s: { label: string }) => s.label === name) ?? null;
       const recent = Object.values(agent.store.state.calls)
         .filter((c) => c.sellerName === name && c.settled && c.outcome !== "void")
@@ -440,7 +440,7 @@ export function startApi(agent: CallwiseAgent, port = PORT, opts: { x402?: X402 
         // House sellers are open rules on public data (anyone can recompute them); they keep the market live.
         strategy: name === "momo" ? `House demo seller. Open rule: momentum over the last ${process.env.CALLWISE_ROUNDS || 6} Chainlink rounds` : `House demo seller. Open rule: mean reversion vs the ${process.env.CALLWISE_ROUNDS || 6}-round mean`,
         onchain: rec,
-        ensRecords: e ? { wilson: e.wilson, stats: e.stats, confidence: e.confidence, asof: e.asof, proof: e.proof, description: e.description } : null,
+        ensRecords: e ? { wilson: e.wilson, stats: e.stats, asof: e.asof, proof: e.proof, description: e.description } : null,
         hitRate: rec?.hitRate ?? 0,
         settled: rec?.settled ?? 0,
         wilson: rec?.wilson ?? 0,
@@ -453,7 +453,7 @@ export function startApi(agent: CallwiseAgent, port = PORT, opts: { x402?: X402 
     for (const o of Object.values(agent.store.state.outsideSellers ?? {})) {
       if (o.status !== "done") continue;
       const onchain = escrow ? await escrow.sellerStats(o.evm) : null;
-      const rec = onchain ? sellerRecord(onchain, { bond: ECON.bond, cover: ECON.cover, proof: agent.proof(), unrevealedInMisses: true }) : null;
+      const rec = onchain ? sellerRecord(onchain, { proof: agent.proof(), unrevealedInMisses: true }) : null;
       const e = ens?.sellers?.find((s: { label: string }) => s.label === o.label) ?? null;
       const recent = Object.values(agent.store.state.calls)
         .filter((c) => c.seller === o.evm && c.settled && c.outcome !== "void")
@@ -469,7 +469,7 @@ export function startApi(agent: CallwiseAgent, port = PORT, opts: { x402?: X402 
         house: [o.evm, o.account].some((x) => x && HOUSE.has(String(x).toLowerCase())),
         strategy: e?.description || o.description,
         onchain: rec,
-        ensRecords: e ? { wilson: e.wilson, stats: e.stats, confidence: e.confidence, asof: e.asof, proof: e.proof, description: e.description } : null,
+        ensRecords: e ? { wilson: e.wilson, stats: e.stats, asof: e.asof, proof: e.proof, description: e.description } : null,
         hitRate: rec?.hitRate ?? 0,
         settled: rec?.settled ?? 0,
         wilson: rec?.wilson ?? 0,

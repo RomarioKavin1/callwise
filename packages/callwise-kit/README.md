@@ -53,7 +53,7 @@ A receipt with everything needed to re-check (salt, commit, contract, txs) is sa
 | Command | What it does |
 |---|---|
 | `npx tsx cli.ts wallet [new]` | make a local buyer wallet, or show its account, balance and 24 h spend |
-| `npx tsx cli.ts list` | sellers: on-chain record, Wilson bound, posterior p, implied confidence |
+| `npx tsx cli.ts list` | sellers: on-chain record, Wilson bound, posterior p |
 | `npx tsx cli.ts quote [id\|best]` | EV of each open call, no payment |
 | `npx tsx cli.ts buy <id\|best>` | pay 1 HBAR over x402, check on-chain, save a receipt |
 | `npx tsx cli.ts verify [id]` | re-check your calls against the chain, **no key needed**: commit, buyer, reveal, outcome, Chainlink rounds, and the payout the contract sent you |
@@ -127,7 +127,7 @@ Any testnet ECDSA account can sell. Same wallet as buying (`wallet new`, or `HED
 
 ```bash
 npx tsx cli.ts sell post up              # seal "HBAR up in 1 h": locks 0.6 bond x 3 buyers + 0.1 listing fee (1.9 HBAR) + ~0.5 gas
-npx tsx cli.ts sell post down --bond 1   # a bigger bond = more stated confidence
+npx tsx cli.ts sell post down --bond 1   # a bigger bond = a bigger payout to the buyer on a miss
 npx tsx cli.ts sell status               # your on-chain record (sellerStats) and calls, with the next step for each
 npx tsx cli.ts sell reveal all           # after expiry (the contract rejects it earlier); the market reveals for you about a minute after expiry if you haven't
 npx tsx cli.ts sell settle all           # after the reveal: settle (permissionless; the market only settles calls that have buyers)
