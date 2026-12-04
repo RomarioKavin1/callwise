@@ -355,10 +355,10 @@ describe("post checks the balance first", () => {
   it("a wallet short of bond x 3 + listing fee + gas is refused before anything is saved or sent", async () => {
     const { e } = fakeEscrow();
     const c: SellCtx = { ...ctx(e, fakeMarket().f), balanceHbar: async () => 1.5 };
-    await expect(postCall(c, true)).rejects.toThrow(/^wallet has 1\.5 HBAR; posting .* needs about 2\.5\. Fund 0\.0\.123 and retry/);
+    await expect(postCall(c, true)).rejects.toThrow(/^wallet has 1\.5 HBAR; posting .* needs about 2\.4\. Fund 0\.0\.123 and retry/);
     expect(e.posted).toHaveLength(0);
     expect(loadCalls(file)).toHaveLength(0);
-    const ok: SellCtx = { ...ctx(e, fakeMarket().f), balanceHbar: async () => 2.5 };
+    const ok: SellCtx = { ...ctx(e, fakeMarket().f), balanceHbar: async () => 2.4 };
     await expect(postCall(ok, true)).resolves.toMatchObject({ callId: "1000" });
     const unknown: SellCtx = { ...ctx(e, fakeMarket().f), balanceHbar: async () => null }; // mirror down: not blocked
     await expect(postCall(unknown, false)).resolves.toMatchObject({ callId: "1001" });
