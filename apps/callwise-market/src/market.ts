@@ -1,6 +1,6 @@
 // The market agent's books: ledger lines (hash-chained, mirrored to `callwise-ledger`), the HCS outbox
 // (crash-safe: a message is stored before it is sent and removed once Hedera confirms it), and fee booking.
-import { buildLine, pnl, type LedgerInput, type LedgerLine } from "./ledger.ts";
+import { buildLine, pnl, reclassifyNote, type LedgerInput, type LedgerLine } from "./ledger.ts";
 import type { FeeItem, Store } from "./store.ts";
 import { DEMO, log } from "./config.ts";
 
@@ -26,7 +26,10 @@ export class Books {
     readonly store: Store,
     readonly house: Set<string>,
     readonly hcs: Submitter | null,
-  ) {}
+  ) {
+    // Accounts learned to be ours at runtime are persisted, so the house set survives a restart.
+    for (const a of store.state.houseExtra ?? []) house.add(a.toLowerCase());
+  }
 
   lines(): LedgerLine[] {
     return this.store.state.ledger.map((r) => JSON.parse(r.json) as LedgerLine);
@@ -117,7 +120,20 @@ export class Books {
     return this.book({ kind: "cost", what, amountTinybar: total, counterparty: "hedera-network-fees", tx: firstTx });
   }
 
+  /** P&L under the current house set (the one source for /stats and /ledger totals). */
   pnl() {
     return pnl(this.lines(), this.house);
+  }
+
+  /**
+   * If house membership changed since lines were booked, publish one `note` line listing the lines whose outside
+   * flag is now different (stored lines stay as they are; views reclassify). Once per distinct change.
+   */
+  reclassify(): LedgerLine | null {
+    const r = reclassifyNote(this.lines(), this.house);
+    if (!r || r.fp === this.store.state.reclassifiedFp) return null;
+    const line = this.book(r.input);
+    this.store.update((s) => (s.reclassifiedFp = r.fp));
+    return line;
   }
 }

@@ -101,13 +101,17 @@ custom errors for every rejected path: BadValue, NotMarket, BuyWindowClosed, Ful
 | `GET /ledger` | |
 | `GET /calls/:id/buy` | **x402**, 1 HBAR to `CW_MARKET_ID`. 409 before any 402 if the market doesn't hold the call's secret |
 | `POST /calls/:id/seal` | Outside seller hands over `{up, salt, signature}` (EIP-191 over `callwise seal <id> <up\|down> <salt>` by the on-chain seller; must match the commit). Stored privately; makes the call buyable |
-| `POST /sellers/register` | `{label, evm, description, url?, signature}` (EIP-191 over `callwise register <label> <evm>`; ≥ 1 posted call). Root owner key creates `<label>.<root>` with the per-key roles; 200, or 202 + `GET /sellers/register/:label` |
+| `POST /sellers/register` | `{label, evm, description, url?, signature}` (EIP-191 over `callwise register <label> <evm> <sha256(description\|url) hex>`, url `""` when absent; the seller needs ≥ 1 call that **settled with a buyer**; at most `CALLWISE_REGISTER_PER_DAY` (10) new names a day; reserved: `market`, `momo`, `newsy`, `admin`, `official`, `chainlink`, `hedera`, `ens`, `support`, and anything starting with `momo`/`newsy`/`market`). Root owner key creates `<label>.<root>` with the per-key roles; 200, or 202 + `GET /sellers/register/:label` |
 
 How `GET /calls/:id/buy` works:
 1. Payment is required. After it settles, the payer account is read from the `PAYMENT-RESPONSE`, and its EVM address is resolved via the mirror node.
 2. The market calls `cover(id, payerEvm)` with 0.8 HBAR.
 3. It returns `{callId, up, horizon, expiry, startPrice, coverTx, paymentTx}`.
-4. If cover fails, the market refunds the 1 HBAR by direct transfer and logs it.
+4. If cover fails, the market refunds the 1 HBAR by direct transfer (memo `callwise refund <paymentTx>`) and logs it.
+   - The payment is persisted the moment settlement returns. Before any refund the market checks `isBuyer` on-chain (a cover that landed despite an error is a success); before re-sending a refund it looks for it on the mirror node.
+   - Each paid request reserves its buyer slot before any await; no buy starts within 60 s of the buy deadline.
+   - A call whose seller address has contract code is never sold (`notBuyable: "seller is a contract"`).
+   - Refunds count as negative revenue in `/stats` and `/ledger` (same totals); outside/house follows the current house set.
 
 The house sellers run in the same process: they call `postCall` with their own keys and hand the market their `(up, salt)` through an in-process call. The settle loop runs every 60 s: reveal, then `settle` or `settleAtLatest`, then HCS, then ENS stats.
 

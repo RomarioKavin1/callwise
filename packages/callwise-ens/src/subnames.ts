@@ -28,12 +28,17 @@ const resIface = new Interface(abi("PermissionedResolver"));
 
 /** 3–20 chars of `[a-z0-9-]`, no leading/trailing hyphen. */
 export const SELLER_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{1,18})[a-z0-9]$/;
-/** Labels no outside seller may take: the market and the house sellers (and the root's own label). */
-export const RESERVED_LABELS: readonly string[] = [...SUBNAMES, "root", "www", "callwise"];
+/** Labels no outside seller may take: the market and the house sellers, the root's own label, and names that would
+ * pass for an official or sponsor account. */
+export const RESERVED_LABELS: readonly string[] = [...SUBNAMES, "root", "www", "callwise", "admin", "official", "chainlink", "hedera", "ens", "support"];
+/** Prefixes reserved too, so nobody can pose as the market or a house seller (`momo-2`, `market-official`). */
+export const RESERVED_PREFIXES: readonly string[] = ["momo", "newsy", "market"];
 
 export function checkSellerLabel(label: string): string | null {
   if (typeof label !== "string" || !SELLER_LABEL_RE.test(label)) return "label must be 3-20 chars of [a-z0-9-] (no leading or trailing hyphen)";
   if (RESERVED_LABELS.includes(label)) return `label "${label}" is reserved`;
+  const p = RESERVED_PREFIXES.find((x) => label.startsWith(x));
+  if (p) return `labels starting with "${p}" are reserved`;
   return null;
 }
 
@@ -206,7 +211,7 @@ export async function registerSeller(o: RegisterSellerOpts): Promise<RegisterSel
 
 /** Is `<label>.<root>` registered already (or reserved)? */
 export async function sellerLabelTaken(label: string, rootName?: string): Promise<boolean> {
-  if (RESERVED_LABELS.includes(label) || label === MARKET_LABEL) return true;
+  if (RESERVED_LABELS.includes(label) || label === MARKET_LABEL || RESERVED_PREFIXES.some((p) => label.startsWith(p))) return true;
   const root = callwiseRoot(rootName);
   const nameReg = userRegistry(await rootRegistry(root));
   return ((await nameReg.findOwner(label)) as string) !== ZeroAddress;

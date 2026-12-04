@@ -5,7 +5,8 @@ import { createHash } from "node:crypto";
 export const HCS_MAX_BYTES = 1024;
 export const GENESIS = "0".repeat(64);
 
-export type LedgerKind = "revenue" | "cost" | "decision";
+/** `note` carries no amount (e.g. a reclassification of earlier lines); it never counts in the P&L. */
+export type LedgerKind = "revenue" | "cost" | "decision" | "note";
 export type LedgerLine = {
   n: number;
   kind: LedgerKind;
@@ -35,7 +36,7 @@ export function buildLine(input: LedgerInput, n: number, prevJson: string | null
     what: input.what.slice(0, 120),
     amountTinybar: input.amountTinybar.toString(),
     counterparty: input.counterparty.slice(0, 64),
-    outside: isOutside(input.counterparty, house),
+    outside: input.kind === "note" ? false : isOutside(input.counterparty, house),
     tx: input.tx ? input.tx.slice(0, 96) : null,
     ...(input.callId !== undefined ? { callId: input.callId } : {}),
     ...(input.demo ? { demo: true as const } : {}),
@@ -71,6 +72,9 @@ export type PnL = {
   netHbar: number;
   outsideRevenueHbar: number;
   houseRevenueHbar: number;
+  /** Refunds, booked as negative revenue (already subtracted from the revenue figures above). */
+  refundedHbar: number;
+  refunds: number;
   outsidePayers: number;
   housePayers: number;
   byWhat: Record<string, { kind: LedgerKind; count: number; hbar: number }>;
@@ -79,27 +83,59 @@ export type PnL = {
 
 const hbar = (t: bigint) => Number(t) / 1e8;
 
-/** Sum the ledger into a P&L. Payers are the distinct counterparties of x402 revenue lines. */
+/** A line's outside flag under the current house set (stored lines are never rewritten; views reclassify). */
+export const currentOutside = (l: Pick<LedgerLine, "kind" | "counterparty" | "outside">, house?: Set<string>) =>
+  l.kind === "note" ? false : house ? isOutside(l.counterparty, house) : l.outside;
+
+/** Lines whose stored outside flag differs from the current house set. */
+export const misclassified = (lines: LedgerLine[], house: Set<string>) =>
+  lines.filter((l) => (l.kind === "revenue" || l.kind === "cost") && l.outside !== currentOutside(l, house));
+
+/** One `note` line recording a reclassification (null when nothing differs). `fp` identifies this exact change. */
+export function reclassifyNote(lines: LedgerLine[], house: Set<string>): { input: LedgerInput; fp: string } | null {
+  const bad = misclassified(lines, house);
+  if (!bad.length) return null;
+  const toHouse = bad.filter((l) => l.outside).map((l) => l.n);
+  const toOut = bad.filter((l) => !l.outside).map((l) => l.n);
+  const list = (ns: number[]) => ns.slice(0, 12).map((n) => `#${n}`).join(",") + (ns.length > 12 ? `+${ns.length - 12}` : "");
+  const what = `reclassify ${bad.length} line(s) by current house set:${toHouse.length ? ` house ${list(toHouse)}` : ""}${toOut.length ? ` outside ${list(toOut)}` : ""}`;
+  return { input: { kind: "note", what, amountTinybar: 0n, counterparty: "callwise-ledger", tx: null }, fp: sha256Hex(bad.map((l) => `${l.n}:${l.outside ? "h" : "o"}`).join(",")) };
+}
+
+/**
+ * Sum the ledger into a P&L. Refunds (`cost` lines whose `what` starts with "refund") are negative revenue, not
+ * costs: a refunded payment adds nothing to revenue and its payer is not counted. Payers are the counterparties
+ * with more x402 payments than refunds. With `knownHouse`, outside/house uses the current house set.
+ */
 export function pnl(lines: LedgerLine[], knownHouse?: Set<string>): PnL {
-  let rev = 0n, cost = 0n, outRev = 0n, houseRev = 0n;
-  const outside = new Set<string>(), house = new Set<string>();
+  let rev = 0n, cost = 0n, outRev = 0n, houseRev = 0n, refunded = 0n, refunds = 0;
+  const payers = new Map<string, { n: number; outside: boolean }>();
   const byWhat: PnL["byWhat"] = {};
   for (const line of lines) {
-    if (line.kind === "decision") continue;
-    // Re-classify with the current house set: a stored `outside: true` can be corrected (never the other way).
-    const l = knownHouse && line.outside && knownHouse.has(line.counterparty.toLowerCase()) ? { ...line, outside: false } : line;
-    const a = BigInt(l.amountTinybar);
-    const key = l.what.split(/[ :]/)[0];
-    const b = (byWhat[`${l.kind}:${key}`] ??= { kind: l.kind, count: 0, hbar: 0 });
+    if (line.kind !== "revenue" && line.kind !== "cost") continue;
+    const outside = currentOutside(line, knownHouse);
+    const a = BigInt(line.amountTinybar);
+    const key = line.what.split(/[ :]/)[0];
+    const b = (byWhat[`${line.kind}:${key}`] ??= { kind: line.kind, count: 0, hbar: 0 });
     b.count++;
     b.hbar = Math.round((b.hbar + hbar(a)) * 1e8) / 1e8;
-    if (l.kind === "revenue") {
+    const cp = line.counterparty.toLowerCase();
+    const payer = payers.get(cp) ?? { n: 0, outside };
+    if (line.kind === "revenue") {
       rev += a;
-      if (l.outside) outRev += a;
+      if (outside) outRev += a;
       else houseRev += a;
-      if (key === "x402") (l.outside ? outside : house).add(l.counterparty.toLowerCase());
+      if (key === "x402") payers.set(cp, { n: payer.n + 1, outside });
+    } else if (key === "refund") {
+      rev -= a;
+      refunded += a;
+      refunds++;
+      if (outside) outRev -= a;
+      else houseRev -= a;
+      payers.set(cp, { n: payer.n - 1, outside });
     } else cost += a;
   }
+  const count = (o: boolean) => [...payers.values()].filter((p) => p.n > 0 && p.outside === o).length;
   return {
     revenueTinybar: rev.toString(),
     costTinybar: cost.toString(),
@@ -109,8 +145,10 @@ export function pnl(lines: LedgerLine[], knownHouse?: Set<string>): PnL {
     netHbar: hbar(rev - cost),
     outsideRevenueHbar: hbar(outRev),
     houseRevenueHbar: hbar(houseRev),
-    outsidePayers: outside.size,
-    housePayers: house.size,
+    refundedHbar: hbar(refunded),
+    refunds,
+    outsidePayers: count(true),
+    housePayers: count(false),
     byWhat,
     lines: lines.length,
   };

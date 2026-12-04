@@ -41,6 +41,8 @@ export type CallRec = {
   hcs: { post?: boolean; cover?: number; reveal?: boolean; settle?: boolean };
   listingBooked?: boolean;
   demo?: boolean;
+  /** Set when the market must never sell this call (e.g. "seller is a contract"). */
+  notBuyable?: string;
 };
 
 /** A seller's call between "salt chosen" and "postCall confirmed". Lets a restart adopt the on-chain call. */
@@ -60,6 +62,31 @@ export type OutsideSeller = {
   error?: string;
 };
 
+/**
+ * One x402 payment to the market. Persisted as soon as settlement returns (status "pending"), before anything else
+ * can throw, so a payment is never lost. Each booking step has its own flag, so a retry never books twice.
+ */
+export type PaymentRec = {
+  callId: string;
+  payer: string;
+  status: "pending" | "covered" | "refunded" | "refund-failed";
+  at: number;
+  amountTinybar?: string;
+  evm?: string;
+  coverTx?: string;
+  refundTx?: string;
+  error?: string;
+  /** completeBuy took this payment (in this or an earlier process). */
+  claimedAt?: number;
+  /** cover() was sent (the cover may have landed even if the call threw). */
+  coverAttemptAt?: number;
+  /** A refund transfer was sent (it may have landed even if the call threw). */
+  refundAttemptAt?: number;
+  revenueBooked?: boolean;
+  coverBooked?: boolean;
+  refundBooked?: boolean;
+};
+
 export type LedgerRow = { json: string; seq?: number; consensus?: string };
 export type FeeItem = { kind: "sdk" | "evm"; id: string; what: string; at: number; tries?: number };
 export type OutboxItem = { topic: "calls" | "ledger"; json: string; ledgerN?: number };
@@ -70,12 +97,16 @@ export type State = {
   ledger: LedgerRow[];
   calls: Record<string, CallRec>;
   pending: PendingPost[];
-  payments: Record<string, { callId: string; payer: string; status: "pending" | "covered" | "refunded" | "refund-failed"; at: number; coverTx?: string; refundTx?: string; error?: string }>;
+  payments: Record<string, PaymentRec>;
   sellers: Record<string, { nextPostAt: number; lastPostAt?: number }>;
   outbox: OutboxItem[];
   fees: FeeItem[];
   syncedCallCount: number;
   outsideSellers: Record<string, OutsideSeller>;
+  /** Accounts learned to be ours at runtime (e.g. test buyers created by a house account). Part of the house set. */
+  houseExtra?: string[];
+  /** Fingerprint of the last published ledger reclassification (so each change is published once). */
+  reclassifiedFp?: string;
 };
 
 export const emptyState = (): State => ({ v: 1, ledger: [], calls: {}, pending: [], payments: {}, sellers: {}, outbox: [], fees: [], syncedCallCount: 0, outsideSellers: {} });
