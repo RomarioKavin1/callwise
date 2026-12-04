@@ -50,7 +50,15 @@ export async function resolveEvm(accountId: string, mirrorBase: string, fetchFn:
  */
 export async function createdByHouse(accountId: string, house: Set<string>, mirrorBase: string, fetchFn: FetchLike = fetch as unknown as FetchLike): Promise<boolean> {
   if (!ACCOUNT.test(accountId)) return false;
-  const res = await fetchFn(`${mirrorBase}/transactions?account.id=${accountId}&order=asc&limit=1`);
+  // The mirror node answers an unbounded `order=asc` query with an empty first page (plus a "next" link), so start
+  // the search at the account's creation time.
+  let from = "";
+  const acc = await fetchFn(`${mirrorBase}/accounts/${accountId}?transactions=false`).catch(() => null);
+  if (acc?.ok) {
+    const created = ((await acc.json()) as { created_timestamp?: string | null }).created_timestamp;
+    if (created && /^\d+\.\d+$/.test(created)) from = `&timestamp=gte:${created}`;
+  }
+  const res = await fetchFn(`${mirrorBase}/transactions?account.id=${accountId}${from}&order=asc&limit=1`);
   if (!res.ok) return false;
   const body = (await res.json()) as { transactions?: { transaction_id?: string }[] };
   const payer = body.transactions?.[0]?.transaction_id?.split("-")[0];

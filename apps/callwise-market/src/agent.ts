@@ -14,9 +14,9 @@ import { commitOf, momo, newsy } from "./strategy.ts";
 import { proofString, sellerRecord } from "./stats.ts";
 import { Store, type CallRec, type OutsideSeller } from "./store.ts";
 import { ensModule, invalidateEnsCache, writeSellerStats } from "./ens.ts";
-import { isRejection, parseSealBody, termsProblem, validateRegister, verifySeal, type Rejection } from "./outside.ts";
-import { completeBuy, retryRefunds, type BuyDeps } from "./buy.ts";
-import { resolveEvm } from "./payer.ts";
+import { REGISTER_PER_DAY, isRejection, parseSealBody, registrationLimitHit, settledCallsWithBuyers, termsProblem, validateRegister, verifySeal, type Rejection } from "./outside.ts";
+import { completeBuy, findRefundOnMirror, recordPaid, retryRefunds, type BuyDeps } from "./buy.ts";
+import { resolveEvm, type Payment } from "./payer.ts";
 import { TESTNET } from "./config.ts";
 
 export const SELLER_NAMES = ["momo", "newsy"] as const;
@@ -465,14 +465,39 @@ export class CallwiseAgent {
     if (cc.outcome !== "open") return { status: 409, error: `call is settled (${cc.outcome})` };
     if (!this.store.state.calls[callId]) await this.adopt(cc); // posted moments ago: don't wait for the next sync
     const rec = this.store.state.calls[callId];
+    // A contract seller could refuse the HIT payout (or burn gas in its receive hook) and grief settlement for the
+    // buyers: the market never sells its calls. EOAs (and Hedera accounts) have no code.
+    if (!rec.sellerName && rec.notBuyable === undefined) {
+      let contract: boolean;
+      try {
+        contract = await this.sellerIsContract(cc.seller);
+      } catch {
+        return { status: 503, error: "could not check the seller address on-chain; retry the seal" };
+      }
+      if (contract) {
+        this.store.update((st) => (st.calls[callId].notBuyable = "seller is a contract"));
+        log(`call #${callId}: seller ${cc.seller} is a contract; not buyable`);
+      }
+    }
     const already = rec.salt !== undefined && rec.up !== undefined;
     if (!already) {
       this.store.update((st) => Object.assign(st.calls[callId], { up: b.up, salt: b.salt, sealed: true, sealedAt: now() }));
       log(`call #${callId} sealed by outside seller ${cc.seller}`);
     }
-    const problem = rec.sellerName ? null : termsProblem(rec);
+    const problem = this.store.state.calls[callId].notBuyable ?? (rec.sellerName ? null : termsProblem(rec));
     const t = now();
     return { callId, sealed: true, already, buyable: !problem && t < rec.buyDeadline && rec.buyers.length < rec.maxBuyers, problem };
+  }
+
+  /** Does `evm` have contract code (eth_getCode via hashio)? Throws when the RPC can't be read. */
+  async sellerIsContract(evm: string): Promise<boolean> {
+    const code = await provider.getCode(evm);
+    return typeof code === "string" && code !== "0x" && code !== "0x0";
+  }
+
+  /** The callwise-ens module (null until ENS is set up). A method so tests can stub it. */
+  loadEns() {
+    return ensModule();
   }
 
   private registering = false;
@@ -485,34 +510,39 @@ export class CallwiseAgent {
    */
   async registerOutside(body: unknown): Promise<Rejection | { started: Promise<OutsideSeller>; label: string }> {
     if (this.registering) return { status: 429, error: "another registration is in progress; retry in a minute" };
+    this.registering = true; // before the first await: two requests can't both get past this line
+    let handedOff = false;
+    try {
+      const r = await this.startRegistration(body);
+      handedOff = !isRejection(r) && r.async;
+      return isRejection(r) ? r : { label: r.label, started: r.started };
+    } finally {
+      if (!handedOff) this.registering = false;
+    }
+  }
+
+  /** The body of registerOutside, run with `registering` held. `async`: the ENS job owns the flag now. */
+  private async startRegistration(body: unknown): Promise<Rejection | { started: Promise<OutsideSeller>; label: string; async: boolean }> {
     const escrow = this.escrow();
     if (!escrow) return { status: 503, error: "contract not deployed yet" };
-    const ens = await ensModule();
+    const ens = await this.loadEns();
     if (!ens) return { status: 503, error: "ENS is not configured on this market" };
     if (!process.env.SEPOLIA_OWNER_KEY) return { status: 503, error: "this market has no ENS owner key; registration is disabled" };
     const outside = () => Object.values(this.store.state.outsideSellers ?? {}).filter((o) => o.status !== "failed");
-    this.registering = true;
-    let v: Awaited<ReturnType<typeof validateRegister>>;
-    try {
-      v = await validateRegister(body, {
-        checkLabel: (l) => ens.checkSellerLabel(l) ?? ((SELLER_NAMES as readonly string[]).includes(l) ? `label "${l}" is reserved` : null),
-        labelTaken: (l) => ens.sellerLabelTaken(l),
-        posted: async (evm) => (await escrow.sellerStats(evm)).posted,
-        labelOfEvm: (evm) => outside().find((o) => o.evm === evm)?.label ?? null,
-        evmOfLabel: (l) => outside().find((o) => o.label === l)?.evm ?? this.store.state.outsideSellers?.[l]?.evm ?? null,
-      });
-    } catch (e) {
-      this.registering = false;
-      throw e;
-    }
-    if (isRejection(v)) {
-      this.registering = false;
-      return v;
-    }
+    const v = await validateRegister(body, {
+      checkLabel: (l) => ens.checkSellerLabel(l) ?? ((SELLER_NAMES as readonly string[]).includes(l) ? `label "${l}" is reserved` : null),
+      labelTaken: (l) => ens.sellerLabelTaken(l),
+      settledWithBuyers: (evm) => settledCallsWithBuyers(Object.values(this.store.state.calls), evm),
+      labelOfEvm: (evm) => outside().find((o) => o.evm === evm)?.label ?? null,
+      evmOfLabel: (l) => outside().find((o) => o.label === l)?.evm ?? this.store.state.outsideSellers?.[l]?.evm ?? null,
+    });
+    if (isRejection(v)) return v;
     const reg = v;
     if (this.store.state.outsideSellers?.[reg.label]?.status === "done") {
-      this.registering = false;
-      return { label: reg.label, started: Promise.resolve(this.store.state.outsideSellers[reg.label]) };
+      return { label: reg.label, started: Promise.resolve(this.store.state.outsideSellers[reg.label]), async: false };
+    }
+    if (registrationLimitHit(Object.values(this.store.state.outsideSellers ?? {}), reg.label, now())) {
+      return { status: 429, error: `this market registers at most ${REGISTER_PER_DAY} sellers a day; retry tomorrow` };
     }
     this.store.update((st) => {
       st.outsideSellers ??= {};
@@ -550,7 +580,7 @@ export class CallwiseAgent {
         this.registering = false;
       }
     })();
-    return { label: reg.label, started };
+    return { label: reg.label, started, async: true };
   }
 
   /** The contract a call id lives on (by the store's record; an unknown id is on the current contract). */
@@ -566,10 +596,16 @@ export class CallwiseAgent {
       store: this.store,
       resolveEvm: (id) => resolveEvm(id, TESTNET.mirror),
       cover: (id, buyerEvm, cover) => this.marketMutex.run(() => this.escrowOfCall(id).cover(this.marketSigner, id, buyerEvm, cover)),
-      refund: (to, tinybar) => this.marketMutex.run(() => this.hedera.transfer(to, tinybar)),
+      refund: (to, tinybar, memo) => this.marketMutex.run(() => this.hedera.transfer(to, tinybar, memo)),
       trackFee: (kind, id, what) => this.books.trackFee(kind, id, what),
       isBuyer: async (id, evm) => (await this.escrowOfCall(id).getCall(id)).buyers.includes(evm.toLowerCase()),
+      findRefund: (payer, tinybar, memo, afterS) => findRefundOnMirror((p) => mirror(p), this.market.id, payer, tinybar, memo, afterS),
     };
+  }
+
+  /** Persist a settled x402 payment right away (before anything else can throw). */
+  recordPaid(callId: string, pay: Payment): boolean {
+    return recordPaid(this.store, callId, pay);
   }
 
   buy(callId: string, pay: { payer: string; transaction: string }) {

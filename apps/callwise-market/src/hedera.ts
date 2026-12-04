@@ -45,10 +45,10 @@ export class Hedera {
     return { seq: Number(rc.topicSequenceNumber), txId: tx.transactionId.toString() };
   }
 
-  /** Direct HBAR transfer from the market (refunds). Returns the SDK transaction id. */
-  async transfer(to: string, tinybar: bigint): Promise<string> {
+  /** Direct HBAR transfer from the market (refunds; the memo names the payment). Returns the SDK transaction id. */
+  async transfer(to: string, tinybar: bigint, memo = "callwise refund"): Promise<string> {
     const amt = Hbar.from(tinybar.toString(), HbarUnit.Tinybar);
-    const tx = await new TransferTransaction().addHbarTransfer(this.acct.id, amt.negated()).addHbarTransfer(to, amt).setTransactionMemo("callwise refund").execute(this.client);
+    const tx = await new TransferTransaction().addHbarTransfer(this.acct.id, amt.negated()).addHbarTransfer(to, amt).setTransactionMemo(memo.slice(0, 100)).execute(this.client);
     const rc = await tx.getReceipt(this.client);
     if (rc.status.toString() !== "SUCCESS") throw new Error(`transfer ${rc.status.toString()}`);
     return tx.transactionId.toString();

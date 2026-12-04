@@ -3,6 +3,7 @@
 //   seal:     the seller hands the market its (up, salt), signed (EIP-191) by the call's on-chain seller. The market
 //             can then tell buyers the direction, and reveal after expiry if the seller goes offline.
 //   register: the seller asks for `<label>.<root>` on ENS; the root owner key creates it with per-key roles.
+import { createHash } from "node:crypto";
 import { getAddress, isHexString, verifyMessage } from "ethers";
 import { ECON, HORIZON_S } from "./config.ts";
 import { commitOf } from "./strategy.ts";
@@ -13,8 +14,14 @@ export const isRejection = (x: unknown): x is Rejection => typeof x === "object"
 
 /** The exact text the seller signs (personal_sign) to seal a call. `salt` is the 0x-hex string sent in the body. */
 export const sealMessage = (callId: string, up: boolean, salt: string) => `callwise seal ${callId} ${up ? "up" : "down"} ${salt}`;
-/** The exact text the seller signs to register a name. `evm` is the address string sent in the body. */
-export const registerMessage = (label: string, evm: string) => `callwise register ${label} ${evm}`;
+/** sha256 hex of `description|url` (url "" when absent): binds the pitch to the signature. Strings as sent. */
+export const pitchHash = (description: string, url?: string) => createHash("sha256").update(`${description}|${url ?? ""}`, "utf8").digest("hex");
+/**
+ * The exact text the seller signs to register a name: `callwise register <label> <evm> <sha256(description|url)>`.
+ * `evm`, `description` and `url` are the strings sent in the body (so nobody can replay a signature with a
+ * different pitch).
+ */
+export const registerMessage = (label: string, evm: string, description: string, url?: string) => `callwise register ${label} ${evm} ${pitchHash(description, url)}`;
 
 const SIG_RE = /^0x[0-9a-fA-F]{130}$/;
 function recover(message: string, signature: string): string | null {
@@ -64,7 +71,7 @@ export function termsProblem(c: Pick<CallRec, "coverPerBuyer" | "bondPerBuyer" |
 export const hasSecret = (c: Pick<CallRec, "up" | "salt">) => c.up !== undefined && c.salt !== undefined;
 
 /** Can a buyer pay for this call right now? (open, a free slot, the secret held, standard terms or a house call) */
-export const isBuyable = (c: CallRec, status: string) => status === "open" && hasSecret(c) && (Boolean(c.sellerName) || termsProblem(c) === null);
+export const isBuyable = (c: CallRec, status: string) => status === "open" && !c.notBuyable && hasSecret(c) && (Boolean(c.sellerName) || termsProblem(c) === null);
 
 // ---------------------------------------------------------------- register
 
@@ -75,8 +82,8 @@ export type RegisterDeps = {
   checkLabel(label: string): string | null;
   /** Is `<label>.<root>` already on ENS (or reserved)? */
   labelTaken(label: string): Promise<boolean>;
-  /** On-chain `sellerStats(evm).posted`. */
-  posted(evm: string): Promise<bigint>;
+  /** How many of `evm`'s calls settled with at least one buyer (the market's own store: every buyer comes through it). */
+  settledWithBuyers(evm: string): number | Promise<number>;
   /** The label this market already registered (or is registering) for `evm`, if any. */
   labelOfEvm(evm: string): string | null;
   /** The EVM address this market already registered (or is registering) under `label`, if any. */
@@ -91,10 +98,11 @@ export async function validateRegister(b: unknown, d: RegisterDeps): Promise<Reg
   if (typeof description !== "string" || !description.trim() || description.length > 280) return { status: 400, error: "body.description must be 1-280 chars" };
   if (url !== undefined && (typeof url !== "string" || !/^https:\/\/\S{1,200}$/.test(url))) return { status: 400, error: "body.url must be an https URL" };
   if (typeof signature !== "string" || !SIG_RE.test(signature)) return { status: 400, error: "body.signature must be a 65-byte 0x-hex EIP-191 signature" };
-  if (label === "market") return { status: 400, error: `label "market" is reserved` };
+  const reserved = reservedLabel(label);
+  if (reserved) return { status: 400, error: reserved };
   const bad = d.checkLabel(label);
   if (bad) return { status: 400, error: bad };
-  const signer = recover(registerMessage(label, evm), signature);
+  const signer = recover(registerMessage(label, evm, description, url as string | undefined), signature);
   if (!signer) return { status: 400, error: "bad signature" };
   if (signer !== getAddress(evm)) return { status: 403, error: `signature is from ${signer}, not ${getAddress(evm)}` };
   const addr = getAddress(evm).toLowerCase();
@@ -103,6 +111,32 @@ export async function validateRegister(b: unknown, d: RegisterDeps): Promise<Reg
   const holder = d.evmOfLabel(label);
   if (holder && holder !== addr) return { status: 409, error: `label "${label}" is taken` };
   if (!holder && (await d.labelTaken(label))) return { status: 409, error: `label "${label}" is taken` };
-  if ((await d.posted(addr)) < 1n) return { status: 403, error: "post at least one call on-chain (postCall) before registering" };
+  if ((await d.settledWithBuyers(addr)) < 1) return { status: 403, error: "register after at least one of your calls has settled with a buyer in it" };
   return { label, evm: addr, description: description.trim(), url: url as string | undefined, signature };
+}
+
+/** Labels no outside seller may take, and prefixes that would pass for the market or its house sellers. */
+export const RESERVED_LABELS = ["market", "momo", "newsy", "admin", "official", "chainlink", "hedera", "ens", "support", "root", "www", "callwise"] as const;
+export const RESERVED_PREFIXES = ["momo", "newsy", "market"] as const;
+
+export function reservedLabel(label: string): string | null {
+  if ((RESERVED_LABELS as readonly string[]).includes(label)) return `label "${label}" is reserved`;
+  const p = RESERVED_PREFIXES.find((x) => label.startsWith(x));
+  return p ? `labels starting with "${p}" are reserved` : null;
+}
+
+/** Calls by `evm` that settled with at least one buyer. */
+export const settledCallsWithBuyers = (calls: Pick<CallRec, "seller" | "settled" | "buyers">[], evm: string) =>
+  calls.filter((c) => c.seller === evm.toLowerCase() && c.settled && c.buyers.length > 0).length;
+
+/** New seller registrations allowed per rolling 24 h (each costs the root owner Sepolia gas). */
+export const REGISTER_PER_DAY = Math.max(0, Number(process.env.CALLWISE_REGISTER_PER_DAY ?? 10) || 0);
+
+/**
+ * Is the daily limit hit for a registration of `label`? Resuming a label this market already started does not
+ * count as a new one.
+ */
+export function registrationLimitHit(sellers: { label: string; at: number }[], label: string, nowS: number, limit = REGISTER_PER_DAY): boolean {
+  if (sellers.some((o) => o.label === label)) return false;
+  return sellers.filter((o) => nowS - o.at < 86_400).length >= limit;
 }

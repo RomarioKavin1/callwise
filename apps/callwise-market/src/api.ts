@@ -10,13 +10,93 @@ import type { CallwiseAgent, SellerName } from "./agent.ts";
 import { SELLER_NAMES } from "./agent.ts";
 import { latestRound } from "./escrow.ts";
 import { ensReady, readCallwise } from "./ens.ts";
-import { verifyChain } from "./ledger.ts";
+import { currentOutside, verifyChain, type LedgerLine, type PnL } from "./ledger.ts";
 import { hasSecret, isBuyable, isRejection, termsProblem } from "./outside.ts";
 import { payerFromPaymentResponse } from "./payer.ts";
 import { sellerRecord } from "./stats.ts";
-import type { CallRec } from "./store.ts";
+import type { CallRec, LedgerRow } from "./store.ts";
 
 const HOUSE = houseSet();
+/** No buy is started this close to the buy deadline (s): x402 settlement plus cover must land before it. */
+export const BUY_MARGIN_S = 60;
+/** A slot reservation lapses after this long (ms) even if its request never finished. */
+export const RESERVATION_TTL_MS = 5 * 60_000;
+
+/**
+ * Buy-slot reservations, taken synchronously (before the first await) by every paid buy request, so two payments
+ * can never both pass the capacity check for the last slot. Released when the request ends; lapses after the TTL.
+ */
+export class Reservations {
+  private m = new Map<string, Map<number, number>>();
+  private seq = 0;
+  constructor(private ttlMs = RESERVATION_TTL_MS, private clock: () => number = Date.now) {}
+  count(callId: string): number {
+    const r = this.m.get(callId);
+    if (!r) return 0;
+    const t = this.clock();
+    for (const [k, exp] of r) if (exp <= t) r.delete(k);
+    return r.size;
+  }
+  /** Reserve a slot if `taken + reservations < max`; returns a release function, or null when full. */
+  take(callId: string, taken: number, max: number): (() => void) | null {
+    if (taken + this.count(callId) >= max) return null;
+    const k = ++this.seq;
+    const r = this.m.get(callId) ?? new Map<number, number>();
+    r.set(k, this.clock() + this.ttlMs);
+    this.m.set(callId, r);
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      r.delete(k);
+      if (!r.size) this.m.delete(callId);
+    };
+  }
+}
+
+/** `/stats` body (minus live fields). Totals come from the same P&L as `/ledger`, so the two always agree. */
+export function statsView(p: PnL, calls: CallRec[], px: number | null) {
+  const settled = calls.filter((c) => c.settled && c.outcome !== "void");
+  const hitsN = settled.filter((c) => c.outcome === "hit").length;
+  const toUsd = (h: number) => (px ? Math.round(h * px * 10_000) / 10_000 : null);
+  // Per-call terms (outside calls may carry a bigger bond than the house default).
+  const paidHbar = settled.filter((c) => c.outcome === "hit").reduce((a, c) => a + c.buyers.length * Number(c.coverPerBuyer), 0) / 1e8;
+  const refundedHbar = settled.filter((c) => c.outcome === "miss").reduce((a, c) => a + c.buyers.length * (Number(c.coverPerBuyer) + Number(c.bondPerBuyer)), 0) / 1e8;
+  return {
+    ...p,
+    netUsd: toUsd(p.netHbar),
+    hbarUsd: px,
+    callsSettled: settled.length,
+    hitRate: settled.length ? Math.round((hitsN / settled.length) * 10_000) / 10_000 : 0,
+    paidHbar,
+    refundedHbar: refundedHbar,
+    paidUsd: toUsd(paidHbar),
+    refundedUsd: toUsd(refundedHbar),
+    // x402 refunds the market made (failed covers): negative revenue, already out of revenueHbar.
+    paymentRefundsHbar: p.refundedHbar,
+  };
+}
+
+/**
+ * `/ledger` body. Lines are shown as stored (the hash chain stays verifiable) except `outside`, which follows the
+ * current house set; a line whose stored flag differs also carries `storedOutside`. `totals` is the same P&L
+ * `/stats` reports.
+ */
+export function ledgerView(rows: LedgerRow[], house: Set<string>, totals: PnL, limit: number, topic: string | null) {
+  const v = verifyChain(rows.map((r) => r.json));
+  return {
+    topic,
+    topicLink: topic ? hashscanTopic(topic) : null,
+    verified: v.ok,
+    count: rows.length,
+    totals,
+    items: rows.slice(-limit).map((r) => {
+      const l = JSON.parse(r.json) as LedgerLine;
+      const outside = currentOutside(l, house);
+      return { ...l, outside, ...(outside !== l.outside ? { storedOutside: l.outside } : {}), seq: r.seq ?? null };
+    }),
+  };
+}
 
 const ORIGIN = process.env.CALLWISE_CORS_ORIGIN || "*";
 const BUY_PER_IP_PER_MIN = Number(process.env.CALLWISE_BUY_PER_IP_PER_MIN || 10);
@@ -74,6 +154,7 @@ export function callView(c: CallRec, root: string | null, px: number | null, out
     house: Boolean(c.sellerName) || HOUSE.has(c.seller.toLowerCase()),
     status,
     buyable: isBuyable(c, status),
+    ...(c.notBuyable ? { notBuyable: c.notBuyable } : {}),
     commit: c.commit,
     horizon: c.horizon,
     postedAt: c.postedAt,
@@ -148,7 +229,10 @@ function adapter(req: IncomingMessage, url: URL) {
   };
 }
 
-export function createX402(payTo: string) {
+/** The slice of the x402 HTTP resource server the buy route uses (injectable for tests). */
+export type X402 = { http: Pick<x402HTTPResourceServer, "processHTTPRequest" | "processSettlement">; init(): Promise<void> };
+
+export function createX402(payTo: string): X402 {
   const facilitator = new HTTPFacilitatorClient({ url: TESTNET.facilitator });
   const rs = new x402ResourceServer(facilitator).register(TESTNET.network, new ExactHederaScheme());
   const http = new x402HTTPResourceServer(rs, {
@@ -162,9 +246,9 @@ export function createX402(payTo: string) {
   return { http, init: () => (init ??= http.initialize().catch((e) => ((init = null), Promise.reject(e)))) };
 }
 
-export function startApi(agent: CallwiseAgent, port = PORT): Server {
-  const x402 = createX402(agent.market.id);
-  const inflight = new Map<string, number>();
+export function startApi(agent: CallwiseAgent, port = PORT, opts: { x402?: X402 } = {}): Server {
+  const x402 = opts.x402 ?? createX402(agent.market.id);
+  const slots = new Reservations();
   const hits = new Map<string, number[]>();
   const ip = (req: IncomingMessage) => (req.headers["cf-connecting-ip"] as string) || req.socket.remoteAddress || "?";
 
@@ -176,36 +260,62 @@ export function startApi(agent: CallwiseAgent, port = PORT): Server {
     const status = callStatus(c);
     if (c.v === 1) return send(res, 409, { error: "call is on the retired v1 contract; buy a call with id 1000 or above" });
     if (status !== "open") return send(res, 409, { error: `call is ${status}` });
-    if (nowS() > c.buyDeadline - 20) return send(res, 409, { error: "buy window closing" });
-    if (c.buyers.length + (inflight.get(id) ?? 0) >= c.maxBuyers) return send(res, 409, { error: "call is full" });
+    if (nowS() > c.buyDeadline - BUY_MARGIN_S) return send(res, 409, { error: "buy window closing" });
+    if (c.notBuyable) return send(res, 409, { error: `call is not for sale: ${c.notBuyable}` });
     // Never take payment for a call whose direction we can't hand over (an outside seller that has not sealed).
     if (!hasSecret(c)) return send(res, 409, { error: "seller has not sealed this call with the market" });
     const terms = c.sellerName ? null : termsProblem(c);
     if (terms) return send(res, 409, { error: `call has non-standard terms: ${terms}` });
 
-    const ctx = { adapter: adapter(req, url), path: url.pathname, method: "GET", paymentHeader: (req.headers["payment-signature"] || req.headers["x-payment"]) as string | undefined };
-    await x402.init();
-    const r = await x402.http.processHTTPRequest(ctx as never);
-    if (r.type === "no-payment-required") return send(res, 500, { error: "route misconfigured" });
-    if (r.type === "payment-error") {
-      const h = r.response.headers;
-      res.writeHead(r.response.status, { "access-control-allow-origin": ORIGIN, "access-control-expose-headers": "payment-required,payment-response", ...h });
-      return res.end(typeof r.response.body === "string" ? r.response.body : JSON.stringify(r.response.body ?? {}));
-    }
-    // Paid request: rate-limit per IP, reserve a slot, settle, then cover.
-    const t = Date.now();
-    const recent = (hits.get(ip(req)) ?? []).filter((x) => t - x < 60_000);
-    if (recent.length >= BUY_PER_IP_PER_MIN) return send(res, 429, { error: "rate-limited" });
-    hits.set(ip(req), [...recent, t]);
-    inflight.set(id, (inflight.get(id) ?? 0) + 1);
+    const paymentHeader = (req.headers["payment-signature"] || req.headers["x-payment"]) as string | undefined;
+    // A paid request reserves its slot here, synchronously, before the first await; the capacity check counts
+    // every reservation. An unpaid request (it only gets the 402) checks capacity without reserving.
+    let release: (() => void) | null = null;
+    if (paymentHeader) {
+      release = slots.take(id, c.buyers.length, c.maxBuyers);
+      if (!release) return send(res, 409, { error: "call is full" });
+    } else if (c.buyers.length + slots.count(id) >= c.maxBuyers) return send(res, 409, { error: "call is full" });
+
     try {
+      const ctx = { adapter: adapter(req, url), path: url.pathname, method: "GET", paymentHeader };
+      await x402.init();
+      const r = await x402.http.processHTTPRequest(ctx as never);
+      if (r.type === "no-payment-required") return send(res, 500, { error: "route misconfigured" });
+      if (r.type === "payment-error") {
+        const h = r.response.headers;
+        res.writeHead(r.response.status, { "access-control-allow-origin": ORIGIN, "access-control-expose-headers": "payment-required,payment-response", ...h });
+        return res.end(typeof r.response.body === "string" ? r.response.body : JSON.stringify(r.response.body ?? {}));
+      }
+      // Paid request: rate-limit per IP, settle, persist the payment at once, then cover.
+      const t = Date.now();
+      const recent = (hits.get(ip(req)) ?? []).filter((x) => t - x < 60_000);
+      if (recent.length >= BUY_PER_IP_PER_MIN) return send(res, 429, { error: "rate-limited" });
+      hits.set(ip(req), [...recent, t]);
       const s = await x402.http.processSettlement(r.paymentPayload, r.paymentRequirements, r.declaredExtensions, { request: ctx as never, responseBody: Buffer.alloc(0), responseHeaders: {} }, undefined, r.beforeHandlerSettlement);
       if (!s.success) return send(res, s.response.status, s.response.body ?? { error: s.errorReason }, s.response.headers);
-      const pay = payerFromPaymentResponse(s.headers["PAYMENT-RESPONSE"] ?? s.headers["payment-response"] ?? (s as unknown as Record<string, unknown>));
+      const raw = s.headers["PAYMENT-RESPONSE"] ?? s.headers["payment-response"] ?? (s as unknown as Record<string, unknown>);
+      let pay: ReturnType<typeof payerFromPaymentResponse>;
+      try {
+        pay = payerFromPaymentResponse(raw);
+      } catch (e) {
+        // Settled but unreadable: keep a record so the payment is never silently lost (resolved by hand).
+        agent.store.update((st) => {
+          st.payments[`unparsed:${Date.now()}`] = { callId: id, payer: "?", status: "pending", at: nowS(), error: `unreadable PAYMENT-RESPONSE: ${(e as Error).message.slice(0, 120)}` };
+        });
+        throw e;
+      }
+      agent.recordPaid(id, pay);
       log(`x402 paid: call #${id} by ${pay.payer} (${pay.transaction})`);
       const out = await agent.buy(id, pay);
       void agent.books.flush();
-      if (!out.ok) return send(res, 409, { error: `cover failed, payment refunded: ${out.error}`, refundTx: out.refundTx, paymentTx: out.paymentTx, callId: id }, s.headers);
+      if (!out.ok) {
+        const error = out.refundTx
+          ? `cover failed, payment refunded: ${out.error}`
+          : out.pending
+            ? `payment received, cover not confirmed yet: ${out.error}`
+            : `cover failed; the refund of your payment will be retried automatically: ${out.error}`;
+        return send(res, out.pending ? 202 : 409, { error, refundTx: out.refundTx, paymentTx: out.paymentTx, callId: id, pending: Boolean(out.pending) }, s.headers);
+      }
       const call = out.call;
       return send(
         res,
@@ -239,7 +349,7 @@ export function startApi(agent: CallwiseAgent, port = PORT): Server {
         s.headers,
       );
     } finally {
-      inflight.set(id, (inflight.get(id) ?? 1) - 1);
+      release?.();
     }
   }
 
@@ -267,7 +377,9 @@ export function startApi(agent: CallwiseAgent, port = PORT): Server {
         ens: root ? `${name}.${root}` : name,
         account: a.id,
         evm: a.evm,
-        strategy: name === "momo" ? `momentum over the last ${process.env.CALLWISE_ROUNDS || 6} Chainlink rounds` : `mean reversion vs the ${process.env.CALLWISE_ROUNDS || 6}-round mean`,
+        house: true,
+        // House sellers are open rules on public data (anyone can recompute them); they keep the market live.
+        strategy: name === "momo" ? `House demo seller. Open rule: momentum over the last ${process.env.CALLWISE_ROUNDS || 6} Chainlink rounds` : `House demo seller. Open rule: mean reversion vs the ${process.env.CALLWISE_ROUNDS || 6}-round mean`,
         onchain: rec,
         ensRecords: e ? { wilson: e.wilson, stats: e.stats, confidence: e.confidence, asof: e.asof, proof: e.proof, description: e.description } : null,
         hitRate: rec?.hitRate ?? 0,
@@ -311,44 +423,22 @@ export function startApi(agent: CallwiseAgent, port = PORT): Server {
   }
 
   async function stats() {
-    const p = agent.books.pnl();
-    const calls = Object.values(agent.store.state.calls);
-    const settled = calls.filter((c) => c.settled && c.outcome !== "void");
-    const hitsN = settled.filter((c) => c.outcome === "hit").length;
     const px = await hbarUsd();
-    const toUsd = (h: number) => (px ? Math.round(h * px * 10_000) / 10_000 : null);
-    const covered = (o: string) => settled.filter((c) => c.outcome === o).reduce((a, c) => a + c.buyers.length, 0);
     return {
       account: agent.market.id,
       demo: DEMO,
-      ...p,
-      netUsd: toUsd(p.netHbar),
-      hbarUsd: px,
+      ...statsView(agent.books.pnl(), Object.values(agent.store.state.calls), px),
       topics: agent.topics(),
       contract: agent.escrow()?.contractId ?? null,
       previousContracts: contractIds().v1 ? [contractIds().v1] : [],
-      // fields the callwise-web board reads
-      callsSettled: settled.length,
-      hitRate: settled.length ? Math.round((hitsN / settled.length) * 10_000) / 10_000 : 0,
-      paidUsd: toUsd(covered("hit") * Number(ECON.cover) / 1e8),
-      refundedUsd: toUsd(covered("miss") * Number(ECON.cover + ECON.bond) / 1e8),
       sellers: SELLER_NAMES.length + Object.values(agent.store.state.outsideSellers ?? {}).filter((o) => o.status === "done").length,
-      note: "Market P&L from its own ledger (HBAR). Sepolia gas for ENS writes is testnet ETH and is not booked.",
+      note: "Market P&L from its own ledger (HBAR); x402 refunds count as negative revenue, and outside/house follows the current house set. Sepolia gas for ENS writes is testnet ETH and is not booked.",
     };
   }
 
   function ledger(url: URL) {
-    const rows = agent.store.state.ledger;
     const limit = Math.min(Number(url.searchParams.get("limit") || 200), 1000);
-    const v = verifyChain(rows.map((r) => r.json));
-    const topic = agent.topics()?.ledger ?? null;
-    return {
-      topic,
-      topicLink: topic ? hashscanTopic(topic) : null,
-      verified: v.ok,
-      count: rows.length,
-      items: rows.slice(-limit).map((r) => ({ ...JSON.parse(r.json), seq: r.seq ?? null })),
-    };
+    return ledgerView(agent.store.state.ledger, agent.books.house, agent.books.pnl(), limit, agent.topics()?.ledger ?? null);
   }
 
   /** `POST /calls/:id/seal` and `POST /sellers/register` (JSON bodies, see outside.ts). */

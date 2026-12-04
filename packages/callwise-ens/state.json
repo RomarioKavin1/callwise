@@ -17,7 +17,10 @@
     "payTo-market": "0xb0d1a65cbc4b3b69b248c8725cd196bda34f73b8924659f2dc430109ccf75bdc",
     "payTo-momo": "0x9298c03319e7724018ff1891b0345cd6fc574d8e1d124bc25a0f843b688d8d1b",
     "payTo-newsy": "0x8db58ae7ece5d77c8143026f6f9610ff9e9897844a05b9a6ca086cdbd88d71fc",
-    "records-root": "0xa7307ce1a2dad0f4c8aa9645e0201671b70f0da4b680fc7a6c971dc97b0b0edc"
+    "records-root": "0x4f18d9583f009271105945f5d763e5940e36e28d3c2b5247e2facba79567958a",
+    "records-market": "0xbecf7a40da256455b7fadd7ccb11713f309db14ceb5844eaab72d7abcafa9327",
+    "records-momo": "0xc34c56231b1e5646ff08c0ad93da934d3c16f42c62723963d58c20ffa84814dd",
+    "records-newsy": "0xb89cdfdcda28fce4e34e7758f07499b6ac972c8b4b6c522a65641ae4a993fa50"
   },
   "resolvers": {
     "root": "0x314da899A6132bc09029395b77d748e8203c6348",

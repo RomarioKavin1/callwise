@@ -124,9 +124,11 @@ A real cycle: the buyer bought call #3 ([x402 payment](https://hashscan.io/testn
 
 | Attempt | Revert | Tx |
 |---|---|---|
-| Settle before expiry | `NotYet()` | [1796339148.021742104](https://hashscan.io/testnet/transaction/1796339148.021742104) |
-| A buyer calls `cover` directly, bypassing the market | `NotMarket()` | [1796339155.218502104](https://hashscan.io/testnet/transaction/1796339155.218502104) |
-| Reveal with the wrong salt | `BadReveal()` | [1796339162.422753104](https://hashscan.io/testnet/transaction/1796339162.422753104) |
+| Reveal before expiry (right direction and salt) | `NotYet()` | [1796384118.273062351](https://hashscan.io/testnet/transaction/1796384118.273062351) |
+| A buyer calls `cover` directly, bypassing the market | `NotMarket()` | [1796384159.230067104](https://hashscan.io/testnet/transaction/1796384159.230067104) |
+| Settle with a round that is not the price in force at expiry | `NotLastRoundBeforeExpiry()` | [1796385936.348645957](https://hashscan.io/testnet/transaction/1796385936.348645957) |
+
+A call is **VOID** when Chainlink prints fewer than two rounds between posting and expiry, or the two prices are equal: the buyer's 0.6 HBAR cover comes back, the rest of the 1 HBAR price is not refunded, and the call does not count for the seller. On this feed that is roughly one 1 h call in three.
 
 **ENS (Sepolia): these writes were refused on-chain** (from [`GATE.md`](packages/callwise-ens/GATE.md)):
 

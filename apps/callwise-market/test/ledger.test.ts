@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { GENESIS, buildLine, isOutside, pnl, sha256Hex, verifyChain, type LedgerLine } from "../src/ledger.ts";
+import { GENESIS, buildLine, isOutside, misclassified, pnl, reclassifyNote, sha256Hex, verifyChain, type LedgerLine } from "../src/ledger.ts";
 import { Books } from "../src/market.ts";
-import { Store } from "../src/store.ts";
+import { Store, type CallRec } from "../src/store.ts";
+import { ledgerView, statsView } from "../src/api.ts";
 
 const house = new Set(["0.0.11720116", "0.0.111", "0xabc0000000000000000000000000000000000001"]);
 
@@ -99,3 +100,101 @@ describe("Books", () => {
     expect(store.state.outbox).toHaveLength(0);
   });
 });
+
+describe("P&L honesty (fix 4)", () => {
+  const chain = (house: Set<string>) => {
+    const lines: LedgerLine[] = [];
+    let prev: string | null = null;
+    const add = (kind: "revenue" | "cost", what: string, amt: bigint, cp: string) => {
+      const r = buildLine({ kind, what, amountTinybar: amt, counterparty: cp, tx: null }, lines.length, prev, house);
+      lines.push(r.line);
+      prev = r.json;
+    };
+    return { lines, add };
+  };
+
+  it("a refunded payment is negative revenue: no revenue, no payer", () => {
+    const { lines, add } = chain(house);
+    add("revenue", "x402 buy call #1", 100_000_000n, "0.0.999"); // refunded below
+    add("cost", "refund call #1: execution reverted", 100_000_000n, "0.0.999");
+    add("revenue", "x402 buy call #2", 100_000_000n, "0.0.555"); // kept
+    add("cost", "cover call #2", 60_000_000n, "0.0.555");
+    const p = pnl(lines, house);
+    expect(p.revenueHbar).toBe(1);
+    expect(p.costHbar).toBe(0.6);
+    expect(p.netHbar).toBeCloseTo(0.4, 8);
+    expect(p.refundedHbar).toBe(1);
+    expect(p.refunds).toBe(1);
+    expect(p.outsideRevenueHbar).toBe(1);
+    expect(p.outsidePayers).toBe(1); // 0.0.999 was refunded: not a payer
+  });
+
+  it("a payer who paid twice and was refunded once still counts", () => {
+    const { lines, add } = chain(house);
+    add("revenue", "x402 buy call #1", 100_000_000n, "0.0.999");
+    add("revenue", "x402 buy call #2", 100_000_000n, "0.0.999");
+    add("cost", "refund call #2 (retry): x", 100_000_000n, "0.0.999");
+    expect(pnl(lines, house).outsidePayers).toBe(1);
+  });
+
+  it("outside/house follows the current house set both ways; the stored lines are untouched", () => {
+    const { lines, add } = chain(new Set(["0.0.111"]));
+    add("revenue", "x402 buy call #1", 100_000_000n, "0.0.111"); // stored house
+    add("revenue", "x402 buy call #1", 100_000_000n, "0.0.222"); // stored outside
+    const now = new Set(["0.0.222"]); // 0.0.111 left the house, 0.0.222 joined
+    const p = pnl(lines, now);
+    expect([p.outsidePayers, p.housePayers]).toEqual([1, 1]);
+    expect(lines.map((l) => l.outside)).toEqual([false, true]);
+    expect(misclassified(lines, now).map((l) => l.n)).toEqual([0, 1]);
+    const note = reclassifyNote(lines, now)!;
+    expect(note.input).toMatchObject({ kind: "note", amountTinybar: 0n });
+    expect(note.input.what).toMatch(/house #1.*outside #0/);
+    expect(reclassifyNote(lines, new Set(["0.0.111"]))).toBeNull();
+  });
+
+  it("Books.reclassify publishes one note per change, the chain stays valid, and notes don't count", () => {
+    const store = new Store(null);
+    const h = new Set(["0.0.11720116"]);
+    const books = new Books(store, h, null);
+    books.book({ kind: "revenue", what: "x402 buy call #1", amountTinybar: 100_000_000n, counterparty: "0.0.999", tx: null });
+    expect(books.reclassify()).toBeNull();
+    h.add("0.0.999");
+    const note = books.reclassify()!;
+    expect(note.kind).toBe("note");
+    expect(note.outside).toBe(false);
+    expect(books.reclassify()).toBeNull();
+    expect(verifyChain(store.state.ledger.map((r) => r.json)).ok).toBe(true);
+    expect(books.pnl()).toMatchObject({ revenueHbar: 1, housePayers: 1, outsidePayers: 0 });
+  });
+
+  it("/stats and /ledger report the same totals; /ledger shows the current flag and the stored one", () => {
+    const store = new Store(null);
+    const h = new Set(["0.0.11720116"]);
+    const books = new Books(store, h, null);
+    books.book({ kind: "revenue", what: "x402 buy call #1", amountTinybar: 100_000_000n, counterparty: "0.0.999", tx: null });
+    books.book({ kind: "cost", what: "cover call #1", amountTinybar: 60_000_000n, counterparty: "0.0.999", tx: null });
+    books.book({ kind: "revenue", what: "x402 buy call #2", amountTinybar: 100_000_000n, counterparty: "0.0.888", tx: null });
+    books.book({ kind: "cost", what: "refund call #2: x", amountTinybar: 100_000_000n, counterparty: "0.0.888", tx: null });
+    h.add("0.0.999");
+    const calls: CallRec[] = [
+      { ...callRec("1"), settled: true, outcome: "hit", coverPerBuyer: "60000000", bondPerBuyer: "90000000", buyers: [buyer] },
+      { ...callRec("2"), settled: true, outcome: "miss", coverPerBuyer: "60000000", bondPerBuyer: "90000000", buyers: [buyer, buyer] },
+    ];
+    const st = statsView(books.pnl(), calls, 0.1);
+    const lv = ledgerView(store.state.ledger, books.house, books.pnl(), 200, null);
+    for (const k of ["revenueTinybar", "costTinybar", "netTinybar", "outsidePayers", "housePayers", "outsideRevenueHbar", "houseRevenueHbar"] as const) expect(st[k]).toEqual(lv.totals[k]);
+    expect(st).toMatchObject({ revenueHbar: 1, netHbar: 0.4, housePayers: 1, outsidePayers: 0, paymentRefundsHbar: 1 });
+    // per-call terms, not ECON: hit pays 1 x 0.6 cover; miss refunds 2 x (0.6 + 0.9)
+    expect(st.paidHbar).toBe(0.6);
+    expect(st.refundedHbar).toBe(3);
+    expect(st.paidUsd).toBe(0.06);
+    expect(lv.items[0]).toMatchObject({ outside: false, storedOutside: true });
+    expect(lv.items[2]).not.toHaveProperty("storedOutside");
+    expect(lv.verified).toBe(true);
+  });
+});
+
+const buyer = { account: "0.0.999", evm: "0x9", paymentTx: "t", at: 1 };
+function callRec(id: string): CallRec {
+  return { id, seller: "0x1", commit: "0x", horizon: 3600, postedAt: 1, expiry: 2, buyDeadline: 1, revealDeadline: 3, coverPerBuyer: "60000000", bondPerBuyer: "60000000", maxBuyers: 3, buyers: [], hcs: {} };
+}

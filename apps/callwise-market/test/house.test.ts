@@ -12,6 +12,17 @@ describe("house lineage", () => {
     expect(await createdByHouse("0.0.999", house, "m", fake("0.0.555-1796341000-000000001"))).toBe(false);
     expect(await createdByHouse("0.0.999", house, "m", fake(null))).toBe(false);
   });
+  it("starts the lookup at the account's creation time (the mirror's asc first page can be empty)", async () => {
+    const urls: string[] = [];
+    const f = async (url: string) => {
+      urls.push(url);
+      if (url.includes("/accounts/")) return { ok: true, status: 200, json: async () => ({ created_timestamp: "1796382737.270632795" }) };
+      const bounded = url.includes("timestamp=gte:1796382737.270632795");
+      return { ok: true, status: 200, json: async () => ({ transactions: bounded ? [{ transaction_id: "0.0.11720119-1796382731-973498008" }] : [] }) };
+    };
+    expect(await createdByHouse("0.0.11727591", new Set(["0.0.11720119"]), "m", f)).toBe(true);
+    expect(urls[1]).toContain("timestamp=gte:");
+  });
   it("CALLWISE_HOUSE_ACCOUNTS extends the house set", () => {
     const s = houseSet({ CW_MARKET_ID: "0.0.1", CALLWISE_HOUSE_ACCOUNTS: "0.0.7, 0xAbC" } as NodeJS.ProcessEnv);
     expect(s.has("0.0.7") && s.has("0xabc") && s.has("0.0.1")).toBe(true);

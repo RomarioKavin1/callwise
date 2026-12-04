@@ -1,10 +1,13 @@
 // The whole guarded buy, shared by the CLI and the MCP server:
-//   spend cap -> (complete a hollow local wallet) -> x402 buy -> record spend -> on-chain checks -> receipt.
+//   reserve under the spend cap -> (complete a hollow local wallet) -> x402 buy -> confirm the spend ->
+//   on-chain checks -> receipt.
+// The reservation is released only if nothing was signed, or the market's refund is proven on the mirror node.
 import { KIT } from "./config.ts";
-import { BuyError, buyCall, paymentLink, type BuyResult } from "./buy.ts";
+import { BuyError, buyCall, paymentLink, refundProven, type BuyResult } from "./buy.ts";
 import { DEFAULT_CONTRACT, contractIdFromEns, contractRef, type ContractRef } from "./chain.ts";
 import type { Market } from "./market.ts";
-import { assertUnderCap, recordSpend, saveReceipt, type Receipt } from "./store.ts";
+import { SELL_TERMS, hbarToTinybar, loadCalls, postCall, type PostResult, type SellCtx } from "./sell.ts";
+import { confirmSpend, releaseSpend, reserveSpend, saveReceipt, type Receipt } from "./store.ts";
 import { verifyCall, type Check, type VerifyReport } from "./verify.ts";
 import { completeWallet, loadAccount, type Account } from "./wallet.ts";
 
@@ -17,27 +20,60 @@ export async function trustedContract(m: Market | null): Promise<{ contract: Con
 
 export type Purchase = { result: BuyResult; report: VerifyReport; receipt: Receipt; account: { id: string; evm: string; source: Account["source"] }; paymentLink: string | null };
 
-export async function purchase(m: Market, callId: string, opts: { account?: Account; log?: (s: string) => void; waitPaymentLinkMs?: number } = {}): Promise<Purchase> {
-  const log = opts.log ?? (() => {});
-  const acct = opts.account ?? (await loadAccount());
-  const maxHbar = Number(KIT.maxPriceTinybar) / 1e8;
-  assertUnderCap(maxHbar);
+/** Injectable for tests (defaults: the real x402 buy and mirror-node refund proof). */
+export type PurchaseDeps = { buyCall: typeof buyCall; refundProven: typeof refundProven };
 
-  if (acct.source === "wallet") {
-    const done = await completeWallet().catch((e) => {
-      throw new Error(`could not complete your wallet's account (it needs a little HBAR for the fee): ${(e as Error).message}`);
-    });
-    if (done) log(`completed your hollow account ${acct.id} (HIP-583): ${done.link}`);
-  }
-
-  let r: BuyResult;
+/**
+ * The spend-cap bracket around one payment: reserve `maxHbar` first (atomic, throws over the cap), then run `pay`.
+ * Any error after something was signed confirms the spend, unless the market's refund is proven on-chain.
+ */
+export async function cappedPayment<T>(
+  callId: string,
+  maxHbar: number,
+  pay: (onSigned: (amountTinybar: bigint) => void) => Promise<T>,
+  done: (r: T) => { hbar: number; tx: string; callId: string },
+  prove: (e: unknown, paidTinybar: bigint) => Promise<boolean>,
+): Promise<T> {
+  const res = reserveSpend(maxHbar, callId, { what: "buy" });
+  let signed: bigint | null = null;
+  let r: T;
   try {
-    r = await buyCall(m, callId, { accountId: acct.id, privateKey: acct.key }, log);
+    r = await pay((amt) => (signed = amt));
   } catch (e) {
-    if (e instanceof BuyError && e.paid) recordSpend({ at: Date.now(), hbar: maxHbar, callId: String(callId), tx: e.paymentTx });
+    if (signed === null) {
+      releaseSpend(res); // nothing was signed: nothing can have been paid
+      throw e;
+    }
+    const refunded = await prove(e, signed).catch(() => false);
+    if (refunded) releaseSpend(res);
+    else confirmSpend(res, { tx: e instanceof BuyError ? e.paymentTx : undefined, callId: String(callId) });
     throw e;
   }
-  recordSpend({ at: Date.now(), hbar: r.amountHbar, callId: r.callId, tx: r.paymentTx });
+  confirmSpend(res, done(r));
+  return r;
+}
+
+export async function purchase(m: Market, callId: string, opts: { account?: Account; log?: (s: string) => void; waitPaymentLinkMs?: number; deps?: Partial<PurchaseDeps> } = {}): Promise<Purchase> {
+  const log = opts.log ?? (() => {});
+  const deps: PurchaseDeps = { buyCall, refundProven, ...opts.deps };
+  const acct = opts.account ?? (await loadAccount());
+  const maxHbar = Number(KIT.maxPriceTinybar) / 1e8;
+
+  const r = await cappedPayment(
+    String(callId),
+    maxHbar,
+    async (onSigned) => {
+      if (acct.source === "wallet") {
+        const done = await completeWallet().catch((e) => {
+          throw new Error(`could not complete your wallet's account (it needs a little HBAR for the fee): ${(e as Error).message}`);
+        });
+        if (done) log(`completed your hollow account ${acct.id} (HIP-583): ${done.link}`);
+      }
+      return deps.buyCall(m, callId, { accountId: acct.id, privateKey: acct.key }, log, { onSigned });
+    },
+    (b: BuyResult) => ({ hbar: b.amountHbar, tx: b.paymentTx, callId: b.callId }),
+    async (e, paid) => e instanceof BuyError && !!e.refundTx && (await deps.refundProven(e.refundTx, acct.id, paid)),
+  );
 
   const { contract, source } = await trustedContract(m);
   const extra: Check[] = [];
@@ -77,4 +113,25 @@ export async function purchase(m: Market, callId: string, opts: { account?: Acco
   const link = opts.waitPaymentLinkMs ? await paymentLink(r.paymentTx, opts.waitPaymentLinkMs) : null;
   if (link) report.links.payment = link;
   return { result: r, report, receipt, account: { id: acct.id, evm: acct.evm, source: acct.source }, paymentLink: link };
+}
+
+/**
+ * The seller's `post_call` under the same spend cap: bond x maxBuyers + the listing fee leave the wallet, so they
+ * count. Reserved before posting; released only if the post failed before the secret was saved (nothing sent).
+ */
+export async function postCallCapped(ctx: SellCtx, up: boolean, bondHbar: string | number = "0.6", post: typeof postCall = postCall): Promise<PostResult & { spendHbar: number }> {
+  const bond = hbarToTinybar(bondHbar);
+  const cost = Number(bond * BigInt(SELL_TERMS.maxBuyers) + (await ctx.escrow.listingFee())) / 1e8;
+  const before = loadCalls(ctx.file).length;
+  const res = reserveSpend(cost, "post", { what: "post_call" });
+  try {
+    const r = await post(ctx, up, bondHbar);
+    confirmSpend(res, { hbar: r.valueHbar, tx: r.tx, callId: `post #${r.callId}` });
+    return { ...r, spendHbar: r.valueHbar };
+  } catch (e) {
+    // The secret is saved right before postCall is sent: from then on the tx may be out, so it counts.
+    if (loadCalls(ctx.file).length > before) confirmSpend(res, { callId: "post (failed after sending)" });
+    else releaseSpend(res);
+    throw e;
+  }
 }

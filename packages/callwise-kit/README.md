@@ -74,8 +74,8 @@ Put this in `claude_desktop_config.json` (Claude Desktop) or `.cursor/mcp.json` 
 claude mcp add callwise -e CALLWISE_MAX_SPEND=3 -- npx tsx "$PWD/cli.ts" mcp
 ```
 
-`buy_call` refuses once the agent has spent `CALLWISE_MAX_SPEND` HBAR (default 5) in the last 24 h, so an agent
-can't drain the wallet.
+`buy_call` and `post_call` refuse once the agent has spent `CALLWISE_MAX_SPEND` HBAR (default 5) in the last 24 h,
+so an agent can't drain the wallet. A seller's post counts its bond x 3 + listing fee.
 
 ## Can I be cheated? What the kit proves
 
@@ -107,7 +107,7 @@ npx tsx cli.ts sell status               # your on-chain record (sellerStats) an
 npx tsx cli.ts sell reveal all           # after expiry (the contract rejects it earlier): an unrevealed call is a MISS at expiry + 30 min
 npx tsx cli.ts sell settle all           # after the reveal: settle (permissionless; the market only settles calls that have buyers)
 npx tsx cli.ts sell seal 42              # resend a call's secret if the market was unreachable at post time
-npx tsx cli.ts sell register my-bot "Momentum on 5-min Chainlink rounds"   # my-bot.<root> on ENS (after your first call)
+npx tsx cli.ts sell register my-bot "Momentum on 5-min Chainlink rounds"   # my-bot.<root> on ENS (after a call of yours settled with a buyer)
 ```
 
 - `post` picks a random salt, saves `(up, salt)` to `~/.callwise/seller-calls.json` (mode 600) **before** sending
@@ -141,11 +141,17 @@ and **bad** sellers end up funding their buyers. `quote` shows the break-even p 
 
 ## Safety
 
-- Before signing, the kit checks the 402 terms: HBAR only, at most 1 HBAR (`CALLWISE_MAX_PRICE_TINYBAR`), on
-  `hedera:testnet`, and paid to the account in the market's ENS `callwise.payTo`.
+- The kit checks the terms on the payment it actually signs (an x402 client policy and before-signing hook, not just
+  an earlier 402): HBAR only, at most 1 HBAR (`CALLWISE_MAX_PRICE_TINYBAR`) and no more than quoted, on
+  `hedera:testnet`, and paid to the quoted account, which must be the market's ENS `callwise.payTo` when ENS has it.
 - Keys stay on your machine (env or `~/.callwise/wallet.json`, mode 600). The kit never prints or sends them; x402
   only sends a signed transfer.
-- Spend cap: `CALLWISE_MAX_SPEND` HBAR per rolling 24 h (default 5), tracked in `~/.callwise/spend.json`.
+- Spend cap: `CALLWISE_MAX_SPEND` HBAR per rolling 24 h (default 5), tracked in `~/.callwise/spend.json`. Each buy
+  or post reserves its maximum first, under a lock file (`spend.lock`, exclusive create, broken after 30 s if its
+  process died), so parallel agents can't overshoot. Anything signed counts, even if the buy then fails; a
+  reservation is released only when nothing was signed or the market's refund is proven on the mirror node.
+  **By design the cap comes from the environment**: whoever sets the env (you, or your MCP client config) can raise
+  it. It stops a runaway agent, not the machine's owner.
 - It runs on testnet only.
 
 | Env | Default |
