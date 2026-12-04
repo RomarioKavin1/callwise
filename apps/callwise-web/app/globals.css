@@ -4464,3 +4464,20 @@ html:has(.deck) {
     order: -1;
   }
 }
+
+/* Hero strip: outcomes in one row so the three step cards stay short. */
+@media (min-width: 900px) {
+  .tile--strip .outs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.9rem;
+  }
+  .tile--strip .outs li {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .tile--strip .fx-node {
+    padding-block: 0.8rem 0.9rem;
+  }
+}
