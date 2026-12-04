@@ -5,7 +5,7 @@
 ```bash
 pnpm --filter callwise-buyer dry      # one cycle, decide only (no payment, swap or HCS)
 pnpm --filter callwise-buyer once     # one live cycle: buy the best positive-EV call, swap, log
-pnpm --filter callwise-buyer start    # every CALLWISE_BUYER_EVERY_MIN (default 15) minutes
+pnpm --filter callwise-buyer start    # every CALLWISE_BUYER_EVERY_MIN (default 5) minutes
 pnpm --filter callwise-buyer test
 ```
 

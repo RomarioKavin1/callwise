@@ -10,6 +10,8 @@ The seller's provable record lives in its ENS name.
 
 Card and reasoning: see the vault (`Ideation/Callwise Card v2.md`, `Callwise Battle Test.md`, `spikes/RESULTS.md`).
 
+> Note (4 Dec, 22:00 IST): this is the build spec the agents worked from, kept as written apart from the corrections marked "updated". Where it differs from the code, the code wins. Hearsay paths it names (`packages/ens`, `apps/worker`, `apps/web`) and `spikes/` now live under `archive/hearsay/`.
+
 ## Network facts (verified by the spikes)
 | Item | Value |
 |---|---|
@@ -63,7 +65,7 @@ All Hedera keys are ECDSA with an EVM alias. Each agent's EVM address is `CW_*_E
   - A blind buyer at 50 % loses 0.4 per call on average: 0.5 × (0.6 + 0.6 − 1.0) − 0.5 × 1.0.
   - A random seller loses the listing fee on average.
   - A skilled seller earns.
-  - The buyer's EV from seller hit-probability p (Beta(1,1) posterior from on-chain stats) is `EV = (1−p)·0.2 − p·1.0 + p·tradeEdge`. A buyer buys good sellers to **act on the call** (the trade), and bad sellers fund their buyers. Say this honestly in the README.
+  - The buyer's EV from seller hit-probability p (Beta(1,1) posterior from on-chain stats) is `EV = p·(tradeEdge − 1.0) + (1−p)·(0.2 − tradeEdge)` (updated 4 Dec: the trade made on a call loses `tradeEdge` on a miss; default `tradeEdge` 2 HBAR). A buyer buys good sellers to **act on the call** (the trade), and bad sellers fund their buyers. Say this honestly in the README.
 - **Implied confidence** shown in ENS and on the page: `bond / (bond + cover)`.
 
 - **Who pays gas:** a house seller reveals **and settles** its own calls (it's the party paid on a HIT), with the market as a backstop 10 min after expiry.
@@ -114,7 +116,7 @@ errors: BadValue, NotMarket, UnknownCall, BuyWindowClosed, Full, DuplicateBuyer,
 | Topic | Contents |
 |---|---|
 | `callwise-calls` | `{t:"post"\|"cover"\|"reveal"\|"settle", callId, seller, commit?, buyer?, up?, outcome?, startPrice?, endPrice?, tx}` |
-| `callwise-ledger` | Hash-chained (`prev` = sha256 of the previous message). `{n, kind:"revenue"\|"cost", what, amountTinybar, counterparty, outside:boolean, tx, prev}`, with each message ≤ 1024 B. The buyer agent's decisions go here too, as `kind:"decision"`. |
+| `callwise-ledger` | Hash-chained (`prev` = sha256 of the previous message). `{n, kind:"revenue"\|"cost", what, amountTinybar, counterparty, outside:boolean, tx, prev}`, with each message ≤ 1024 B. The buyer agent's decisions go to its own `callwise-decisions` topic (updated: the ledger topic is submit-keyed to the market). |
 
 ## Market agent API (apps/callwise-market, Node HTTP or express, port 8790)
 | Endpoint | Behaviour |
@@ -131,7 +133,7 @@ errors: BadValue, NotMarket, UnknownCall, BuyWindowClosed, Full, DuplicateBuyer,
 
 How `GET /calls/:id/buy` works:
 1. Payment is required. After it settles, the payer account is read from the `PAYMENT-RESPONSE`, and its EVM address is resolved via the mirror node.
-2. The market calls `cover(id, payerEvm)` with 0.8 HBAR.
+2. The market calls `cover(id, payerEvm)` with the call's cover (0.6 HBAR; updated).
 3. It returns `{callId, up, horizon, expiry, startPrice, startRound, coverTx, paymentTx, salt, commit, contract}` (`startPrice` is null if the feed has not printed a round since the call was posted).
 4. If cover fails, the market refunds the 1 HBAR by direct transfer (memo `callwise refund <paymentTx>`) and logs it.
    - The payment is persisted the moment settlement returns. Before any refund the market checks `isBuyer` on-chain (a cover that landed despite an error is a success); before re-sending a refund it looks for it on the mirror node.
