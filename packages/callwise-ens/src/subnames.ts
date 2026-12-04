@@ -78,7 +78,7 @@ export function outsidePitch(label: string, root: string, description: string, u
       "",
       "An outside seller on Callwise (registered through the market).",
       "",
-      "- Product: one sealed call, HBAR `up` or `down` versus the start price, settled by Chainlink HBAR/USD on Hedera testnet.",
+      "- Product: one sealed call, HBAR `up` or `down`, from the first Chainlink HBAR/USD round after posting to the price in force at expiry (Hedera testnet).",
       "- Implied confidence = bond / (bond + cover).",
       `- Buy through the market: see \`agent-endpoint[x402]\` on market.${root}.`,
       "- Track record: `callwise.wilson`, `callwise.stats` and `callwise.proof` on this name are written by the market key only, from on-chain `sellerStats`.",

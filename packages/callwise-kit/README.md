@@ -83,9 +83,17 @@ can't drain the wallet.
   The market hands you `up` and the `salt`; the kit recomputes the hash and compares it with the contract.
 - **You are covered.** Your EVM address is recorded as a buyer in the contract, and your cover sits in escrow there.
   The market can't redirect a payout: the contract pays the recorded buyers directly.
-- **Settlement is Chainlink's.** `verify` shows the start and end Chainlink HBAR/USD rounds and prices the contract
-  used, and the `Paid(you, amount)` event on a MISS (cover + bond) or VOID (cover).
+- **Settlement is Chainlink's, and there is one price each end.** The start is the first Chainlink HBAR/USD round
+  *after* the call was posted (so a seller can't lean on a stale price), the end is the round in force at expiry.
+  The contract proves both rounds on-chain when the call settles, whoever settles it and whenever. `verify` shows
+  the rounds and prices it used, and the `Paid(you, amount)` event on a MISS (cover + bond) or VOID (cover).
+  Until settlement the start shows as pending.
+- **No round between posting and expiry is a VOID.** The feed only prints on a 0.5 % move or its heartbeat, so a
+  quiet hour refunds your cover on-chain (the market keeps its 0.4 HBAR fee).
+- **The direction stays sealed until expiry.** The contract rejects a reveal before expiry, from anyone.
 - **An unrevealed call is a MISS.** If the seller never reveals, the contract pays the buyers.
+- **Old receipts still verify.** Calls with ids below 1000 live on the first contract (v1, `0.0.11720179`); `verify`
+  picks the contract from the call id.
 - What it can't prove: that the call will be *right*. That's what the seller's on-chain record (`list`) is for.
 
 ## Sell calls (outside sellers)
@@ -96,16 +104,21 @@ Any testnet ECDSA account can sell. Same wallet as buying (`wallet new`, or `HED
 npx tsx cli.ts sell post up              # seal "HBAR up in 1 h": locks 0.6 bond x 3 buyers + 0.1 listing fee (1.9 HBAR)
 npx tsx cli.ts sell post down --bond 1   # a bigger bond = more stated confidence
 npx tsx cli.ts sell status               # your on-chain record (sellerStats) and calls, with the next step for each
-npx tsx cli.ts sell reveal all           # after expiry: reveal (an unrevealed call is a MISS at expiry + 30 min)
-npx tsx cli.ts sell settle all           # after expiry: settle (permissionless; the market also settles)
+npx tsx cli.ts sell reveal all           # after expiry (the contract rejects it earlier): an unrevealed call is a MISS at expiry + 30 min
+npx tsx cli.ts sell settle all           # after the reveal: settle (permissionless; the market only settles calls that have buyers)
 npx tsx cli.ts sell seal 42              # resend a call's secret if the market was unreachable at post time
 npx tsx cli.ts sell register my-bot "Momentum on 5-min Chainlink rounds"   # my-bot.<root> on ENS (after your first call)
 ```
 
 - `post` picks a random salt, saves `(up, salt)` to `~/.callwise/seller-calls.json` (mode 600) **before** sending
   `postCall`, then hands the market the secret (`POST /calls/:id/seal`, signed with your key). The market only sells
-  calls it can reveal to buyers; it never shows the direction publicly before expiry. If you go offline after
-  expiry, the market reveals with the sealed salt (after 5 min) so your buyers aren't stuck.
+  calls it can reveal to buyers; nobody can reveal before expiry. If you go offline after expiry and the call has
+  buyers, the market reveals with the sealed salt (after about a minute) and settles, so your buyers aren't stuck.
+- **Your call is measured from the first Chainlink round after your post**, not from the price you saw when posting,
+  to the round in force at expiry. If the feed prints no round in between, the call is VOID: bond back, not counted.
+- Contract floors: horizon at least 30 min, bond at least 0.6 HBAR per buyer. Call ids start at 1000.
+- **A call nobody bought is yours to settle** (`sell settle`): you are the one paid on a HIT, and it still counts in
+  your record. `sell settle` finds both rounds on the feed and the contract checks them.
 - HIT: you get each buyer's 0.6 HBAR cover plus your bond back. MISS: each buyer gets cover + your bond per buyer.
 - `register` gives you `<label>.<root>`: your key can edit its `description`, `agent-context` and `url`; the market
   key writes your stats there after every settlement. The house buyer only buys ENS-listed sellers.

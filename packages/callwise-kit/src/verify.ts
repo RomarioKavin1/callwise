@@ -4,8 +4,13 @@
 //   cover    a Covered(id, you, coverPerBuyer) event: your cover is escrowed in the contract
 //   reveal   the revealed direction is the one you were sold
 //   payout   after settlement: outcome, Chainlink rounds and prices, and the Paid(you, amount) the contract pushed
+//
+// Two contracts, told apart by the call id: ids from 1000 are on CallEscrow v2 (the current one), smaller ids on v1.
+//   v2  start = the first Chainlink round after posting, end = the round in force at expiry; both are proven
+//       on-chain at settlement, so the start is unknown (shown as pending) until then. No round during the call: VOID.
+//   v1  start = the round in force at posting, end = the first round at/after expiry (or the latest one).
 import { hashscan } from "./config.ts";
-import { TOPIC, commitOf, escrowIface, liveChain, topicAddr, topicUint, type Chain, type ContractRef, type Log, type OnchainCall } from "./chain.ts";
+import { TOPIC, TOPIC_V1, commitOf, contractForCall, escrowIface, liveChain, topicAddr, topicUint, versionOf, type Chain, type ContractRef, type Log, type OnchainCall } from "./chain.ts";
 import type { Receipt } from "./store.ts";
 
 export type Check = { id: "commit" | "buyer" | "cover" | "reveal" | "payout" | "contract"; ok: boolean | null; label: string; detail?: string };
@@ -13,6 +18,8 @@ export type Check = { id: "commit" | "buyer" | "cover" | "reveal" | "payout" | "
 export type VerifyReport = {
   callId: string;
   contract: ContractRef;
+  /** 1 = the first CallEscrow (call ids below 1000), 2 = the current one. */
+  version: 1 | 2;
   you: string | null;
   seller: string;
   state: "sealed" | "awaiting reveal" | "revealed" | "settled" | "unrevealed past deadline";
@@ -20,8 +27,11 @@ export type VerifyReport = {
   revealed: boolean;
   up: boolean | null;
   outcome: OnchainCall["outcome"];
-  start: { round: string; price: number };
+  /** null on v2 until settlement, and for a call settled with no start round (VOID with no round, or no reveal). */
+  start: { round: string; price: number } | null;
   end: { round: string; price: number } | null;
+  /** Why a v2 call has no start round, once settled. */
+  startNote: string | null;
   expiry: number;
   revealDeadline: number;
   coverHbar: number;
@@ -80,7 +90,8 @@ async function coverEvent(chain: Chain, c: OnchainCall, you: string, coverTx: st
 async function settlement(chain: Chain, c: OnchainCall): Promise<{ tx: string; timestamp?: string; logs: Log[] } | null> {
   const from = c.expiry;
   const to = Math.min(nowS() + 60, from + WEEK);
-  const s = (await chain.logs({ topic0: TOPIC.Settled, topic1: topicUint(c.id), from, to })).find((l) => l.topics[1] === topicUint(c.id));
+  const settled = (chain.version ?? versionOf(chain.contract)) === 1 ? TOPIC_V1.Settled : TOPIC.Settled; // the event differs by version
+  const s = (await chain.logs({ topic0: settled, topic1: topicUint(c.id), from, to })).find((l) => l.topics[1] === topicUint(c.id));
   if (!s) return null;
   const logs = s.timestamp ? await chain.logsAt(s.timestamp) : ((await chain.receiptLogs(s.txHash)) ?? []);
   return { tx: s.txHash, timestamp: s.timestamp, logs };
@@ -102,8 +113,11 @@ export type VerifyOptions = {
 
 /** Verify one call against the chain. Works with a receipt (full checks) or without (public facts only). */
 export async function verifyCall(callId: string, o: VerifyOptions = {}): Promise<VerifyReport> {
-  const contract = o.receipt?.contract ?? o.contract ?? o.chain?.contract;
-  const chain = o.chain ?? liveChain(contract);
+  // The call id decides the contract: a v1 receipt (or a v1 id with no receipt) is checked against v1 even after
+  // ENS moved to v2, and a v2 id is never looked up on v1.
+  const named = o.receipt?.contract ?? o.contract ?? o.chain?.contract;
+  const chain = o.chain ?? liveChain(contractForCall(callId, named));
+  const version = chain.version ?? versionOf(chain.contract);
   const you = (o.you ?? o.receipt?.buyerEvm ?? null)?.toLowerCase() ?? null;
   const sold = o.sold ?? (o.receipt ? { up: o.receipt.up, salt: o.receipt.salt, sellerEvm: o.receipt.sellerEvm } : null);
   const coverTx = o.coverTx ?? o.receipt?.coverTx ?? null;
@@ -188,6 +202,7 @@ export async function verifyCall(callId: string, o: VerifyOptions = {}): Promise
   return {
     callId: c.id,
     contract: chain.contract,
+    version,
     you,
     seller: c.seller,
     state,
@@ -195,8 +210,9 @@ export async function verifyCall(callId: string, o: VerifyOptions = {}): Promise
     revealed: c.revealed,
     up: c.revealed ? c.up : null,
     outcome: c.outcome,
-    start: { round: c.startRound.toString(), price: usd(c.startPrice) },
+    start: c.startRound !== 0n ? { round: c.startRound.toString(), price: usd(c.startPrice) } : null,
     end: c.outcome !== "OPEN" ? { round: c.endRound.toString(), price: usd(c.endPrice) } : null,
+    startNote: c.startRound !== 0n || c.outcome === "OPEN" ? null : c.endRound === 0n ? "settled without a reveal" : "no Chainlink round landed during the call",
     expiry: c.expiry,
     revealDeadline: c.revealDeadline,
     coverHbar: hbar(c.coverPerBuyer),
@@ -227,13 +243,14 @@ export function formatReport(r: VerifyReport): string {
   const dir = r.up === null ? (r.sold ? `${r.sold.up ? "UP" : "DOWN"} (sold; not yet revealed)` : "sealed") : r.up ? "UP" : "DOWN";
   L.push(`call #${r.callId}  ${dir}  state: ${r.state}${r.outcome !== "OPEN" ? `  outcome: ${r.outcome}` : ""}`);
   for (const c of r.checks) L.push(`  ${mark(c.ok)} ${c.label}${c.detail ? `\n      ${c.detail}` : ""}`);
-  L.push(`  start  HBAR/USD ${r.start.price}  Chainlink round ${roundLabel(r.start.round)}`);
-  if (r.end) L.push(r.end.round === "0" ? "  end    - (settled without a reveal)" : `  end    HBAR/USD ${r.end.price}  Chainlink round ${roundLabel(r.end.round)}`);
+  if (r.start) L.push(`  start  HBAR/USD ${r.start.price}  Chainlink round ${roundLabel(r.start.round)}${r.version === 2 ? "  (first round after posting)" : ""}`);
+  else L.push(`  start  ${r.startNote ? `- (${r.startNote})` : "pending: the first Chainlink round after posting, proven on-chain at settlement"}`);
+  if (r.end) L.push(r.end.round === "0" ? "  end    - (settled without a reveal)" : `  end    HBAR/USD ${r.end.price}  Chainlink round ${roundLabel(r.end.round)}${r.version === 2 ? "  (in force at expiry)" : ""}`);
   else L.push(`  expiry ${new Date(r.expiry * 1000).toISOString()}  reveal by ${new Date(r.revealDeadline * 1000).toISOString()}`);
   if (r.links.payment) L.push(`  payment  ${r.links.payment}`);
   if (r.links.cover) L.push(`  cover    ${r.links.cover}`);
   if (r.links.settle) L.push(`  settle   ${r.links.settle}`);
-  L.push(`  contract ${r.links.contract}`);
+  L.push(`  contract ${r.links.contract}${r.version === 1 ? "  (CallEscrow v1, retired)" : ""}`);
   return L.join("\n");
 }
 

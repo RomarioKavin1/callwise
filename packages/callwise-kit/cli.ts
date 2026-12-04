@@ -127,7 +127,7 @@ export const commands: Record<string, Command> = {
       if (json) return out({ ...p, quote: q, receiptPath: K.kitPath("receipts.json") });
       const r = p.result;
       console.log(`
-CALL #${r.callId}  ${r.direction.toUpperCase()}  (HBAR/USD vs ${r.startPriceUsd ?? "?"} USD)${r.demo ? "  [demo horizon]" : ""}
+CALL #${r.callId}  ${r.direction.toUpperCase()}  (HBAR/USD vs ${r.startPriceUsd != null ? `${r.startPriceUsd} USD` : "the first Chainlink round after posting"})${r.demo ? "  [demo horizon]" : ""}
   seller    ${r.seller}${r.sellerEvm ? ` ${r.sellerEvm}` : ""}
   expiry    ${r.expiryIso} (in ${rel(r.expiry - Math.floor(Date.now() / 1000))})
   ${r.terms ?? ""}

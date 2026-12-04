@@ -154,7 +154,7 @@ server.registerTool(
   "reveal_calls",
   {
     description:
-      "Reveal your expired, unrevealed Callwise calls on-chain (from the local secrets file), then settle the ones that can be settled. Do this after expiry: an unrevealed call becomes a MISS at expiry + 30 min. Also retries sealing calls the market has not received yet.",
+      "Reveal your expired, unrevealed Callwise calls on-chain (from the local secrets file), then settle the ones that can be settled. Do this after expiry (the contract rejects a reveal before expiry): an unrevealed call becomes a MISS at expiry + 30 min. Settling proves two Chainlink rounds on-chain: the first round after the call was posted (start) and the round in force at expiry (end); no round in between is a VOID. The market only settles calls that have buyers, so a call nobody bought must be settled here. Also retries sealing calls the market has not received yet.",
     inputSchema: { callId: z.string().default("all").describe("A call id, or 'all'") },
   },
   async ({ callId }) => {

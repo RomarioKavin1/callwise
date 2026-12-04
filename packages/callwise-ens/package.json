@@ -11,6 +11,7 @@
     "setup": "tsx src/setup.ts",
     "gate": "tsx src/gate.ts",
     "resolve": "tsx src/cli.ts",
+    "set-contract": "tsx src/set-contract.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

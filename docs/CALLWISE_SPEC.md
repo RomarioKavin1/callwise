@@ -1,4 +1,4 @@
-# Callwise: build spec (v2, locked 2026-12-04 05:00 IST)
+# Callwise: build spec (v2, locked 2026-12-04 05:00 IST; contract rules updated for CallEscrow v2, 2026-12-04 17:00 IST)
 
 **Callwise lets agents pay for trading calls only when they're right. Wrong calls pay the buyer.**
 
@@ -15,7 +15,9 @@ Card and reasoning: see the vault (`Ideation/Callwise Card v2.md`, `Callwise Bat
 |---|---|
 | Hedera testnet JSON-RPC | `https://testnet.hashio.io/api`, chain id 296 |
 | Mirror node | `https://testnet.mirrornode.hedera.com/api/v1` |
-| Chainlink HBAR/USD (testnet) | `0x59bC155EB6c6C415fE43255aF66EcF0523c92B4a`, 8 dp, irregular updates (median about 5 min, up to about 50 min) |
+| Chainlink HBAR/USD (testnet) | `0x59bC155EB6c6C415fE43255aF66EcF0523c92B4a`, 8 dp, phase 1. Deviation-triggered (0.5 %) with long gaps: median about 15 min, more than 1 h at times. A round that does not exist returns zeros; a phase that does not exist reverts |
+| CallEscrow v2 (current) | `0.0.11727824` / `0x28cba10ee0E2F0f521E045dF1a4A4FD147E43941`, call ids from **1000** |
+| CallEscrow v1 (retired, history) | `0.0.11720179` / `0x62d62c85678A7538A1ed234967983c344238538F`, call ids 0..999 |
 | x402 facilitator | `https://api.testnet.blocky402.com`, network `hedera:testnet`, fee payer `0.0.7162784` |
 
 - **Units:** JSON-RPC `value` is in **weibar (1e18 per HBAR)**; `msg.value` and balances inside the EVM are in **tinybar (1e8 per HBAR)**. Never use sub-tinybar values.
@@ -38,16 +40,19 @@ All Hedera keys are ECDSA with an EVM alias. Each agent's EVM address is `CW_*_E
 | Price per buyer (x402 to the market) | **1.0 HBAR** |
 | Market fee kept | **0.4 HBAR** (pays the ~0.2 HBAR cover gas; changed 06:40 after live P&L showed a loss) |
 | Cover escrowed per buyer | **0.6 HBAR** |
-| Bond per buyer (seller) | **0.6 HBAR** (the seller may raise it; it's the stated confidence) |
+| Bond per buyer (seller) | **0.6 HBAR** (the seller may raise it; it's the stated confidence). The contract rejects less (`minBond`) |
 | maxBuyers per call | **3** |
 | Listing fee per call (seller to the market, inside `postCall`) | **0.1 HBAR** |
-| Horizon | **1 h** |
+| Horizon | **1 h** (the contract rejects less than 30 min) |
 | Buy window | first **15 min** after posting |
 | Reveal deadline | expiry + 30 min |
 
-- **The call:** `up` or `down` versus the start price, at the Chainlink price in force at expiry.
+- **The call:** `up` or `down` between two Chainlink rounds, both proven on-chain at settlement:
+  - **Start price:** the **first round with `updatedAt > postedAt`**. It is unknown when the call is posted (the API shows `startPrice: null` until the feed prints it). It is never the round in force at posting: that one can be an hour stale, and a seller who sees spot has already moved would have a free edge.
+  - **End price:** the price in force at expiry = the **last round with `updatedAt <= expiry`**. There is exactly one, so nobody picks a price by timing a reveal or a settle.
   - Strictly higher with `up` (or strictly lower with `down`): **HIT**.
-  - Equal: **VOID** (everyone made whole, and it doesn't count).
+  - Equal: **VOID** (bond back to the seller, covers back to the buyers, and it doesn't count).
+  - **No round during the call** (the end round has `updatedAt <= postedAt`): **VOID**. So is a call with a single round in it (start and end are the same round). The buyer's cover returns; the market's 0.4 HBAR fee is not refunded.
   - Otherwise: **MISS**.
   - Never revealed by the deadline: **MISS**.
 - **Outcomes:**
@@ -61,28 +66,49 @@ All Hedera keys are ECDSA with an EVM alias. Each agent's EVM address is `CW_*_E
   - The buyer's EV from seller hit-probability p (Beta(1,1) posterior from on-chain stats) is `EV = (1−p)·0.2 − p·1.0 + p·tradeEdge`. A buyer buys good sellers to **act on the call** (the trade), and bad sellers fund their buyers. Say this honestly in the README.
 - **Implied confidence** shown in ENS and on the page: `bond / (bond + cover)`.
 
-- **Who pays gas:** a house seller reveals **and settles** its own calls (it's the party paid on a HIT). The market settles only as a backstop, 10 min after expiry, or for calls without a house seller.
+- **Who pays gas:** a house seller reveals **and settles** its own calls (it's the party paid on a HIT), with the market as a backstop 10 min after expiry.
+- **Settlement policy:** the market settles a call only if it **has buyers** or is a **house call**. An outside call nobody bought is its seller's job (`callwise sell settle`): the seller is the party paid on a HIT. Its outcome still lands in the market's store and ENS once it settles. A reader of `sellerStats` should treat `posted − hits − misses − voids` old calls as unsettled, not as wins.
+- **Gas cap:** no market (or kit) transaction is sent with a gas limit above 1.5M, and a call whose estimate exceeds it is not sent.
 
-## Contract `CallEscrow` (packages/callwise-contracts, Foundry, solc 0.8.24, evm `paris`)
+## Contract `CallEscrow` v2 (packages/callwise-contracts, Foundry, solc 0.8.24, evm `paris`)
 ```
-constructor(address feed, address market, uint256 listingFee /*tinybar*/)
+constructor(address feed, address market, uint256 listingFee /*tinybar*/, uint256 minBond /*tinybar*/)
 postCall(bytes32 commit, uint32 horizon, uint256 coverPerBuyer, uint256 bondPerBuyer, uint8 maxBuyers) payable returns (uint256 id)
-   // msg.value == bondPerBuyer*maxBuyers + listingFee; listing fee is credited to market (withdrawable); snapshots startRound/startPrice
+   // msg.value == bondPerBuyer*maxBuyers + listingFee; listing fee is credited to market (withdrawable)
+   // horizon >= MIN_HORIZON (30 min); bondPerBuyer >= minBond (0.6 HBAR); 1 <= maxBuyers <= 5; cover > 0
+   // stores only postedAt: the start price is proven at settlement. ids start at FIRST_CALL_ID = 1000
    // commit = keccak256(abi.encode(seller, up, salt))
 cover(uint256 id, address buyer) payable            // onlyMarket; msg.value == coverPerBuyer; before buyDeadline; < maxBuyers; no duplicate buyer
-reveal(uint256 id, bool up, bytes32 salt)            // anyone holding the salt; before revealDeadline
-settle(uint256 id, uint80 roundId)                   // anyone; after expiry; round must be the first with updatedAt >= expiry (prev round < expiry)
-settleAtLatest(uint256 id)                           // anyone; after expiry; only when latest.updatedAt < expiry (price in force at expiry)
+reveal(uint256 id, bool up, bytes32 salt)            // anyone holding the salt; only in [expiry, expiry + 30 min). Earlier: NotYet
+settle(uint256 id, uint80 startRoundId, uint80 endRoundId)   // anyone
+   // not revealed: only from the reveal deadline on -> MISS (round ids ignored)
+   // revealed: block time strictly past expiry. endRoundId = last round with updatedAt <= expiry.
+   //   end round not after postedAt -> VOID (startRoundId ignored, pass 0)
+   //   else startRoundId = first round with updatedAt > postedAt; end == start price -> VOID, else HIT / MISS
+withdrawOwed()                                       // pull a payout whose push failed
 withdrawMarketFees()                                 // onlyMarket
-getCall(uint256 id) view returns (Call)              // private array + getter (stack too deep otherwise)
-sellerStats(address) view returns (posted, hits, misses, voids, unrevealed, earned, slashed)
-callCount() view
-events: Posted, Covered, Revealed, Settled(id, outcome, endRound, endPrice), Paid(to, amount)
-custom errors for every rejected path: BadValue, NotMarket, BuyWindowClosed, Full, DuplicateBuyer, BadReveal, RevealClosed, NotYet, RoundTooEarly, NotFirstRound, UseRoundProof, AlreadySettled
+getCall(uint256 id) view returns (Call)              // startRound/startPrice/endRound/endPrice are 0 until settlement
+sellerStats(address) view returns (posted, hits, misses, voids, unrevealed, earned, slashed)   // zero-buyer calls count
+callCount() view                                     // number of calls; ids are 1000 .. nextCallId() - 1
+nextCallId() view
+events: Posted(id, seller, commit, horizon, postedAt, expiry, cover, bond, maxBuyers), Covered, Revealed,
+        Settled(id, outcome, startRound, startPrice, endRound, endPrice), Paid(to, amount), Owed(to, amount)
+errors: BadValue, NotMarket, UnknownCall, BuyWindowClosed, Full, DuplicateBuyer, BadReveal, RevealClosed, NotYet,
+        AlreadySettled, TransferFailed, GasTooLow, RoundMissing(roundId), EndRoundAfterExpiry(updatedAt),
+        NotLastRoundBeforeExpiry(nextUpdatedAt), EndRoundWrongPhase(laterPhaseFirstRound),
+        StartRoundNotAfterPost(updatedAt), NotFirstRoundAfterPost(prevUpdatedAt), StartRoundWrongPhase
 ```
-- Payouts are pushed with `call{value}` to the buyers' EVM addresses. Keep `maxBuyers ≤ 5` so the loop stays small.
-- If a round-ID edge case appears at a phase boundary, fall back to `settleAtLatest`.
-- Write the deployment to `packages/callwise-contracts/deployments/testnet.json`: `{address, contractId, deployTx, feed, market, listingFee, abi}`.
+- **Payouts** are pushed with `call{value, gas: 50_000}` to the buyers' and the seller's EVM addresses. A push that fails (the receiver reverts or needs more gas) is parked in `owed[to]` and pulled with `withdrawOwed`. Before each push the contract checks enough gas is left to forward the full 50k (`GasTooLow` otherwise), so a settler cannot starve a push to force an honest receiver into `owed`. Keep `maxBuyers ≤ 5`: a settle forwards at most 6 × 50k.
+- **Round proofs** (round ids are phase-encoded: `phase << 64 | aggregatorRound`; a missing round is one that reverts or has `updatedAt == 0`):
+  - **End:** `updatedAt(end) <= expiry`, and either `end` is `latestRoundData()`'s round or `updatedAt(end + 1) > expiry`.
+  - **Start:** `updatedAt(start) > postedAt` and `updatedAt(start − 1) <= postedAt`. Same phase as the end round, and not after it.
+  - **Phase boundaries, what is accepted:**
+    - The end round comes from the newest phase that had a round at or before expiry. If it is in an older phase than the latest round, `end + 1` may also be missing (it was that phase's last round), and round 1 of every later phase must have `updatedAt > expiry` (a skipped phase with no round 1 is fine; the latest phase must have one).
+    - The start round is in the end round's phase. Aggregator round 1 has no previous round and is accepted as the first (the phase began after the call was posted), so both prices always come from one aggregator.
+    - Not provable, so `settle` reverts: a missing round inside the latest phase next to the end or start round. Never seen on a live feed.
+    - Residual: which phase is "latest" is read at settlement time. If Chainlink moved the proxy to an aggregator with history older than a call's expiry *between that expiry and the settle*, the end round would move to the new phase. Settling is permissionless and the market settles within about a minute of the reveal, so nobody can wait for it.
+- **v1 → v2, the audit fixes:** (1) capped payout gas; (2) one settlement price, no `settleAtLatest`; (3) start = first round after posting, VOID when no round; (4) no reveal before expiry; (5) 30 min / 0.6 HBAR floors; (6) ids from 1000.
+- Deployments: `packages/callwise-contracts/deployments/testnet.json` is the current contract (`version: 2`, with a `previous` list); `testnet-v1.json` keeps v1 with its ABI. `{version, address, contractId, deployTx, feed, market, listingFee, minBond, firstCallId, abi}`.
 
 ## HCS topics (created by the market agent, ids in `apps/callwise-market/.state`, also mirrored to ENS `callwise.proof`)
 | Topic | Contents |
@@ -96,7 +122,7 @@ custom errors for every rejected path: BadValue, NotMarket, BuyWindowClosed, Ful
 | `GET /health` | |
 | `GET /stats` | Market P&L: revenue, costs, net, outside payer count, house payer count |
 | `GET /sellers` | Read live from ENS plus `sellerStats` on-chain |
-| `GET /calls?status=open\|settled` | |
+| `GET /calls?status=open\|settled` | Each call has `startPrice` and `startRound` (**null** until the first Chainlink round after posting; null for good on a VOID with no round or an unrevealed MISS), `contractVersion` (`v1`\|`v2`) and `contractId`. v1 calls (ids below 1000) are history and are not buyable |
 | `GET /settlements` | |
 | `GET /ledger` | |
 | `GET /calls/:id/buy` | **x402**, 1 HBAR to `CW_MARKET_ID`. 409 before any 402 if the market doesn't hold the call's secret |
@@ -106,10 +132,16 @@ custom errors for every rejected path: BadValue, NotMarket, BuyWindowClosed, Ful
 How `GET /calls/:id/buy` works:
 1. Payment is required. After it settles, the payer account is read from the `PAYMENT-RESPONSE`, and its EVM address is resolved via the mirror node.
 2. The market calls `cover(id, payerEvm)` with 0.8 HBAR.
-3. It returns `{callId, up, horizon, expiry, startPrice, coverTx, paymentTx}`.
+3. It returns `{callId, up, horizon, expiry, startPrice, startRound, coverTx, paymentTx, salt, commit, contract}` (`startPrice` is null if the feed has not printed a round since the call was posted).
 4. If cover fails, the market refunds the 1 HBAR by direct transfer and logs it.
 
-The house sellers run in the same process: they call `postCall` with their own keys and hand the market their `(up, salt)` through an in-process call. The settle loop runs every 60 s: reveal, then `settle` or `settleAtLatest`, then HCS, then ENS stats.
+The house sellers run in the same process: they call `postCall` with their own keys and hand the market their `(up, salt)` through an in-process call. The settle loop runs every 60 s:
+1. Fill `startPrice` for running calls once the feed prints the first round after their post.
+2. Reveal, only after expiry: a house call on the first tick 10 s past expiry; a sealed outside call **with buyers** by the market about 60 s past expiry if its seller has not.
+3. Settle as soon as the call is revealed: `settlePath.ts` finds the end round (last at or before expiry) and the start round (first after posting) by galloping back from the latest round and bisecting, phase-aware; no round in between gives `settle(id, 0, endRound)` (VOID). Unrevealed past the deadline: `settle(id, 0, 0)` (MISS).
+4. HCS, then ENS stats.
+
+**Cut-over from v1:** the first tick against v2 marks every stored call `v: 1`, reads the v1 contract one last time, and freezes it. v1 calls stay in the store, the API and the web as history; the ones still open are settled on the v1 contract with the v1 settle path (`settlePathV1.ts`). New calls come only from v2 (sync starts at id 1000). Each seller's ENS stats and `callwise.proof` are rewritten once from v2, so every record restarts at zero. The root's `callwise.contract` is moved by `pnpm --filter callwise-ens set-contract --write` (the old value is kept in `callwise.contract.previous`).
 
 ## ENS (Sepolia, ENSv2, reuse `packages/ens` patterns: PermissionedResolver, `grantSetterRoles`, UserRegistry)
 - **Names:** root `callwise-<6hex>.eth` (owner `SEPOLIA_OWNER_KEY`); subnames `market`, `momo` and `newsy`.
@@ -117,7 +149,7 @@ The house sellers run in the same process: they call `postCall` with their own k
   - Each seller key can set only its **pitch keys** (`description`, `agent-context`, `url`).
   - The market key can set only the **stats keys** (`callwise.stats`, `callwise.wilson`, `callwise.confidence`, `callwise.asof`, `callwise.proof`, `callwise.payTo`, `agent-endpoint[x402]`, `agent-endpoint[mcp]`).
   - Prove both rejections on-chain.
-- **Root records:** `agent-context` (markdown: what Callwise is, how to buy, the list of sellers), `url`, and `callwise.contract` (`hedera:testnet:<contractId>`).
+- **Root records:** `agent-context` (markdown: what Callwise is, how to buy, the list of sellers), `url`, `callwise.contract` (`hedera:testnet:<contractId>`, the current escrow) and `callwise.contract.previous` (the escrows it replaced).
 
 ## Buyer kit (packages/callwise-kit) and house buyer (apps/callwise-buyer)
 - **Kit:** `npx tsx buy.ts` or an MCP stdio server exposing `list_sellers`, `quote` and `buy_call`.

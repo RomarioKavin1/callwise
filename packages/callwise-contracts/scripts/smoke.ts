@@ -159,7 +159,12 @@ if (call.outcome === "OPEN") {
       : `\`settle(${id}, ${plan.startRound}, ${plan.endRound})\`: start = first round after postedAt (updatedAt ${plan.start.updatedAt}, +${plan.start.updatedAt - call.postedAt}s), end = last round at or before expiry (updatedAt ${plan.end.updatedAt}, ${call.expiry - plan.end.updatedAt}s before expiry)`;
   // A wrong end round (the feed's first round ever) must be rejected on-chain before the right ones are accepted.
   await sent("REJECT settle with a wrong end round", esc.settle(id, startRound, (plan.endRound >> 64n << 64n) | 1n, { gasLimit: 200_000 }), true);
-  await sent("settle (start and end rounds proven on-chain)", esc.settle(id, startRound, plan.endRound, { gasLimit: GAS_CAP / 3n }));
+  // The gas limit the market and the kit use: estimate + 15 % + 90k head-room (the contract wants PAYOUT_GAS left
+  // before each push, which a "gas used" estimate does not include), capped at 1.5M.
+  const est = await esc.settle.estimateGas(id, startRound, plan.endRound);
+  const want = (est * 115n) / 100n + 90_000n;
+  console.log(`  settle gas estimate ${est}, limit ${want > GAS_CAP ? GAS_CAP : want}`);
+  await sent("settle (start and end rounds proven on-chain)", esc.settle(id, startRound, plan.endRound, { gasLimit: want > GAS_CAP ? GAS_CAP : want }));
   call = await getCall(esc, id);
 }
 

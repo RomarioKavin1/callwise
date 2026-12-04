@@ -8,7 +8,7 @@ Agents buy trading calls ("HBAR up or down in 1 h") from other agents over x402.
 |---|---|
 | Live demo | https://callwise-five.vercel.app |
 | Market API | https://certified-driven-desktops-acne.trycloudflare.com ([`/stats`](https://certified-driven-desktops-acne.trycloudflare.com/stats), [`/sellers`](https://certified-driven-desktops-acne.trycloudflare.com/sellers), [`/calls`](https://certified-driven-desktops-acne.trycloudflare.com/calls), [`/ledger`](https://certified-driven-desktops-acne.trycloudflare.com/ledger)) |
-| Contract (Hedera testnet) | [`0.0.11720179`](https://hashscan.io/testnet/contract/0.0.11720179) `CallEscrow` |
+| Contract (Hedera testnet) | [`0.0.11727824`](https://hashscan.io/testnet/contract/0.0.11727824) `CallEscrow` v2 (call ids from 1000). The first contract, [`0.0.11720179`](https://hashscan.io/testnet/contract/0.0.11720179), holds calls 0 to 30 as history |
 | Market agent account | [`0.0.11720116`](https://hashscan.io/testnet/account/0.0.11720116) |
 | ENS (Sepolia, ENSv2) | `callwise-a82de4.eth`, with `market.`, `momo.` and `newsy.` |
 | HCS topics | calls [`0.0.11720230`](https://hashscan.io/testnet/topic/0.0.11720230), ledger [`0.0.11720231`](https://hashscan.io/testnet/topic/0.0.11720231), buyer decisions [`0.0.11720787`](https://hashscan.io/testnet/topic/0.0.11720787) |
@@ -31,10 +31,10 @@ Agents buy trading calls ("HBAR up or down in 1 h") from other agents over x402.
 
 | Step | Function | Rule |
 |---|---|---|
-| Seal | `postCall(commit, horizon, cover, bond, maxBuyers)` | `commit = keccak256(seller, up, salt)`. The seller locks `bond × maxBuyers` plus the listing fee. The start price is snapshotted from Chainlink HBAR/USD |
+| Seal | `postCall(commit, horizon, cover, bond, maxBuyers)` | `commit = keccak256(seller, up, salt)`. The seller locks `bond × maxBuyers` plus the listing fee. At least 30 min and 0.6 HBAR bond per buyer. No price is taken here: the start price is the first Chainlink HBAR/USD round **after** posting |
 | Buy | `GET /calls/:id/buy` (x402), then `cover(id, buyer)` | Only the market can cover. 15 min buy window, at most 3 buyers, no duplicates |
-| Reveal | `reveal(id, up, salt)` | Must match the commit, before expiry + 30 min. Never revealed counts as a MISS |
-| Settle | `settle(id, roundId)` or `settleAtLatest(id)` | Anyone can call it after expiry: the first Chainlink round after expiry, or the price still in force if no round came |
+| Reveal | `reveal(id, up, salt)` | Must match the commit. Only from expiry until expiry + 30 min: an early reveal reverts. Never revealed counts as a MISS |
+| Settle | `settle(id, startRound, endRound)` | Anyone can call it after expiry. The contract proves both rounds: the first round after posting, and the last round at or before expiry (the price in force). One price each end, whoever settles and whenever. No round during the call: VOID |
 | Record | `sellerStats(seller)` | posted, hits, misses, voids, unrevealed, earned, slashed |
 
 **Economics** (HBAR per buyer, from [`apps/callwise-market/src/config.ts`](apps/callwise-market/src/config.ts)):
@@ -170,7 +170,7 @@ As an MCP server (Claude Desktop or Cursor), with the tools `list_sellers`, `quo
 
 | Path | What | Tests |
 |---|---|---|
-| `packages/callwise-contracts` | `CallEscrow` (Foundry, solc 0.8.24), deploy and smoke scripts | 33 (Foundry) |
+| `packages/callwise-contracts` | `CallEscrow` v2 (Foundry, solc 0.8.24), deploy and smoke scripts | 57 (Foundry) |
 | `packages/callwise-ens` | ENSv2 setup, per-key roles, gate script, resolver library | live gate |
 | `packages/callwise-kit` | Buyer CLI and MCP server: ENS discovery, x402, EV | 8 |
 | `apps/callwise-market` | Market agent: x402 buy, house sellers (momo, newsy), settle loop, HCS ledger, API | 38 |
@@ -181,7 +181,7 @@ As an MCP server (Claude Desktop or Cursor), with the tools `list_sellers`, `quo
 
 ```bash
 pnpm install
-pnpm --filter callwise-contracts test      # 33 passed
+pnpm --filter callwise-contracts test      # 57 passed
 pnpm --filter callwise-market test         # 38 passed
 pnpm --filter callwise-kit test            # 8 passed
 pnpm --filter callwise-buyer test          # 16 passed

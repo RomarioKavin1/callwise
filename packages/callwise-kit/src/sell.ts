@@ -1,6 +1,15 @@
 // Callwise seller kit: post a sealed call on CallEscrow, seal it with the market, reveal and settle after expiry,
 // read your record, and register an ENS name. Standalone like the buyer kit (ethers + fetch, no monorepo deps).
 //
+// CallEscrow v2 (call ids from 1000). What a seller needs to know:
+//   - horizon >= 30 min and bond >= the contract's minBond (0.6 HBAR), or postCall reverts.
+//   - The start price is NOT the price when you post: it is the first Chainlink round after your post. The end
+//     price is the round in force at expiry. No round between the two: VOID (bond back, not counted).
+//   - reveal only works from expiry on (earlier it reverts), until expiry + 30 min. Unrevealed = MISS.
+//   - settle(id, startRound, endRound) is permissionless and proves both rounds on-chain. The market settles your
+//     call only if someone bought it: a call nobody bought is yours to settle (`sell settle`), and you are the one
+//     paid on a HIT.
+//
 // The secret of every call, (up, salt), is saved to ~/.callwise/seller-calls.json (mode 600) BEFORE postCall is
 // sent, so a crash can never lose a reveal. Set CALLWISE_SELLER_FILE to use another file.
 //
@@ -15,12 +24,17 @@ import { credsFromEnv, parseKey } from "./buy.ts";
 import { KIT, hashscan } from "./config.ts";
 import { readEns } from "./ens.ts";
 import { discover } from "./market.ts";
-import { chooseSettle, type Round } from "./settlePath.ts";
+import { planSettle, type Round } from "./settlePath.ts";
 
 // ---------------------------------------------------------------- terms and units
 
 /** The terms the market buys at (see apps/callwise-market config ECON): cover is fixed, the bond is a floor. */
-export const SELL_TERMS = { coverTinybar: 60_000_000n, minBondTinybar: 60_000_000n, maxBuyers: 3, horizonS: 3600 } as const;
+export const SELL_TERMS = { coverTinybar: 60_000_000n, minBondTinybar: 60_000_000n, maxBuyers: 3, horizonS: 3600, minHorizonS: 1800 } as const;
+/** No kit tx is sent with a gas limit above this. */
+const GAS_CAP = 1_500_000n;
+/** `settle` needs head-room on top of the estimate: the contract checks 50k gas is left before each payout push. */
+const SETTLE_HEADROOM = 90_000n;
+const FIRST_CALL_ID = 1000n;
 const WEIBAR_PER_TINYBAR = 10_000_000_000n;
 
 /** "0.6" -> 60_000_000n tinybar. Refuses sub-tinybar amounts. */
@@ -109,17 +123,21 @@ function updateCall(commit: string, patch: Partial<SellerCall>, path = sellerFil
 const ESCROW_ABI = [
   "function postCall(bytes32 commit, uint32 horizon, uint256 coverPerBuyer, uint256 bondPerBuyer, uint8 maxBuyers) payable returns (uint256 id)",
   "function reveal(uint256 id, bool up, bytes32 salt)",
-  "function settle(uint256 id, uint80 roundId)",
-  "function settleAtLatest(uint256 id)",
+  "function settle(uint256 id, uint80 startRoundId, uint80 endRoundId)",
+  "function withdrawOwed()",
   "function listingFee() view returns (uint256)",
+  "function minBond() view returns (uint256)",
   "function callCount() view returns (uint256)",
+  "function nextCallId() view returns (uint256)",
   "function owed(address) view returns (uint256)",
   "function sellerStats(address seller) view returns (uint256 posted, uint256 hits, uint256 misses, uint256 voids, uint256 unrevealed, uint256 earned, uint256 slashed)",
   "function getCall(uint256 id) view returns (tuple(address seller, bytes32 commit, uint64 postedAt, uint64 buyDeadline, uint64 expiry, uint64 revealDeadline, uint32 horizon, uint8 maxBuyers, bool revealed, bool up, uint8 outcome, uint256 coverPerBuyer, uint256 bondPerBuyer, uint80 startRound, int256 startPrice, uint80 endRound, int256 endPrice, address[] buyers))",
-  "event Posted(uint256 indexed id, address indexed seller, bytes32 commit, uint32 horizon, uint64 expiry, uint256 coverPerBuyer, uint256 bondPerBuyer, uint8 maxBuyers, uint80 startRound, int256 startPrice)",
+  "event Posted(uint256 indexed id, address indexed seller, bytes32 commit, uint32 horizon, uint64 postedAt, uint64 expiry, uint256 coverPerBuyer, uint256 bondPerBuyer, uint8 maxBuyers)",
   "error BadValue()", "error NotMarket()", "error UnknownCall()", "error BuyWindowClosed()", "error Full()", "error DuplicateBuyer()",
-  "error BadReveal()", "error RevealClosed()", "error NotYet()", "error RoundTooEarly(uint256 updatedAt)", "error NotFirstRound(uint256 prevUpdatedAt)",
-  "error UseRoundProof(uint256 latestUpdatedAt)", "error AlreadySettled()", "error TransferFailed()",
+  "error BadReveal()", "error RevealClosed()", "error NotYet()", "error AlreadySettled()", "error TransferFailed()", "error GasTooLow()",
+  "error RoundMissing(uint80 roundId)", "error EndRoundAfterExpiry(uint256 updatedAt)", "error NotLastRoundBeforeExpiry(uint256 nextUpdatedAt)",
+  "error EndRoundWrongPhase(uint80 laterPhaseFirstRound)", "error StartRoundNotAfterPost(uint256 updatedAt)", "error NotFirstRoundAfterPost(uint256 prevUpdatedAt)",
+  "error StartRoundWrongPhase()",
 ];
 const FEED_ABI = [
   "function latestRoundData() view returns (uint80 roundId, int256 answer, uint256 startedAt, uint256 updatedAt, uint80 answeredInRound)",
@@ -132,6 +150,7 @@ export type ChainCall = {
   id: string;
   seller: string;
   commit: string;
+  postedAt: number;
   expiry: number;
   buyDeadline: number;
   revealDeadline: number;
@@ -141,7 +160,10 @@ export type ChainCall = {
   buyers: number;
   bondPerBuyer: bigint;
   coverPerBuyer: bigint;
+  /** Set at settlement (0 before, and when there was no start round). */
+  startRound: bigint;
   startPrice: bigint;
+  endRound: bigint;
   endPrice: bigint;
 };
 export type Stats = { posted: bigint; hits: bigint; misses: bigint; voids: bigint; unrevealed: bigint; earned: bigint; slashed: bigint };
@@ -150,12 +172,15 @@ export type Stats = { posted: bigint; hits: bigint; misses: bigint; voids: bigin
 export interface SellerEscrow {
   address: string;
   listingFee(): Promise<bigint>;
-  callCount(): Promise<bigint>;
+  /** The contract's floor for bondPerBuyer (tinybar). */
+  minBond(): Promise<bigint>;
+  /** One past the last call id (ids start at 1000). */
+  nextCallId(): Promise<bigint>;
   postCall(commit: string, horizon: number, cover: bigint, bond: bigint, maxBuyers: number, valueTinybar: bigint): Promise<{ id: string; hash: string }>;
   getCall(id: string): Promise<ChainCall>;
   reveal(id: string, up: boolean, salt: string): Promise<string>;
-  settle(id: string, roundId: bigint): Promise<string>;
-  settleAtLatest(id: string): Promise<string>;
+  /** `startRound` is ignored by the contract for a VOID with no round during the call and for an unrevealed MISS. */
+  settle(id: string, startRound: bigint, endRound: bigint): Promise<string>;
   sellerStats(addr: string): Promise<Stats>;
   owed(addr: string): Promise<bigint>;
   latestRound(): Promise<Round>;
@@ -188,16 +213,21 @@ function revertName(e: unknown, iface: Interface): string {
   return (err?.shortMessage ?? err?.message ?? String(e)).slice(0, 160);
 }
 
-/** Live CallEscrow over hashio, signing with the seller's key. Gas limit = estimate + 15 % (Hedera bills ≥ 80 %). */
+/**
+ * Live CallEscrow over hashio, signing with the seller's key. Gas limit = estimate + 15 % (Hedera bills ≥ 80 %),
+ * never above GAS_CAP; a call that would need more is not sent.
+ */
 export function liveEscrow(address: string, signer: Signer): SellerEscrow {
   const c = new Contract(address, ESCROW_ABI, signer);
   const feed = new Contract(FEED, FEED_ABI, signer.provider);
-  const send = async (method: string, args: unknown[], valueTinybar = 0n) => {
+  const send = async (method: string, args: unknown[], valueTinybar = 0n, extraGas = 0n) => {
     const fn = c.getFunction(method);
     const ov = valueTinybar ? { value: valueTinybar * WEIBAR_PER_TINYBAR } : {};
     try {
       const est = await fn.estimateGas(...args, ov);
-      const tx = await fn.send(...args, { ...ov, gasLimit: (est * 115n) / 100n });
+      if (est > GAS_CAP) throw new Error(`needs ${est} gas, over the ${GAS_CAP} cap: not sent`);
+      const want = (est * 115n) / 100n + extraGas;
+      const tx = await fn.send(...args, { ...ov, gasLimit: want > GAS_CAP ? GAS_CAP : want });
       const rc = await tx.wait();
       if (!rc || rc.status !== 1) throw new Error(`${method} reverted (${tx.hash})`);
       return rc;
@@ -209,6 +239,7 @@ export function liveEscrow(address: string, signer: Signer): SellerEscrow {
     id,
     seller: String(r.seller).toLowerCase(),
     commit: String(r.commit),
+    postedAt: Number(r.postedAt),
     expiry: Number(r.expiry),
     buyDeadline: Number(r.buyDeadline),
     revealDeadline: Number(r.revealDeadline),
@@ -218,13 +249,16 @@ export function liveEscrow(address: string, signer: Signer): SellerEscrow {
     buyers: (r.buyers as string[]).length,
     bondPerBuyer: BigInt(r.bondPerBuyer),
     coverPerBuyer: BigInt(r.coverPerBuyer),
+    startRound: BigInt(r.startRound),
     startPrice: BigInt(r.startPrice),
+    endRound: BigInt(r.endRound),
     endPrice: BigInt(r.endPrice),
   });
   return {
     address,
     listingFee: async () => BigInt(await c.listingFee()),
-    callCount: async () => BigInt(await c.callCount()),
+    minBond: async () => BigInt(await c.minBond()),
+    nextCallId: async () => BigInt(await c.nextCallId()),
     async postCall(commit, horizon, cover, bond, maxBuyers, valueTinybar) {
       const rc = await send("postCall", [commit, horizon, cover, bond, maxBuyers], valueTinybar);
       const ev = rc.logs.map((l) => { try { return c.interface.parseLog(l); } catch { return null; } }).find((p) => p?.name === "Posted");
@@ -233,8 +267,7 @@ export function liveEscrow(address: string, signer: Signer): SellerEscrow {
     },
     getCall: async (id) => toCall(id, await c.getCall(id)),
     reveal: async (id, up, salt) => (await send("reveal", [id, up, salt])).hash,
-    settle: async (id, roundId) => (await send("settle", [id, roundId])).hash,
-    settleAtLatest: async (id) => (await send("settleAtLatest", [id])).hash,
+    settle: async (id, startRound, endRound) => (await send("settle", [id, startRound, endRound], 0n, SETTLE_HEADROOM)).hash,
     async sellerStats(addr) {
       const r = await c.sellerStats(addr);
       return { posted: BigInt(r[0]), hits: BigInt(r[1]), misses: BigInt(r[2]), voids: BigInt(r[3]), unrevealed: BigInt(r[4]), earned: BigInt(r[5]), slashed: BigInt(r[6]) };
@@ -242,12 +275,12 @@ export function liveEscrow(address: string, signer: Signer): SellerEscrow {
     owed: async (addr) => BigInt(await c.owed(addr)),
     async latestRound() {
       const r = await feed.latestRoundData();
-      return { roundId: BigInt(r[0]), updatedAt: Number(r[3]) };
+      return { roundId: BigInt(r[0]), answer: BigInt(r[1]), updatedAt: Number(r[3]) };
     },
     async getRound(id) {
       try {
         const r = await feed.getRoundData(id);
-        return Number(r[3]) === 0 ? null : { roundId: BigInt(r[0]), updatedAt: Number(r[3]) };
+        return Number(r[3]) === 0 ? null : { roundId: BigInt(r[0]), answer: BigInt(r[1]), updatedAt: Number(r[3]) };
       } catch {
         return null;
       }
@@ -311,8 +344,8 @@ async function marketHorizon(ctx: SellCtx): Promise<number> {
 
 /** A local call whose post crashed before we saw its id: find it on-chain by commit (scans the latest calls). */
 async function recoverId(ctx: SellCtx, c: SellerCall, scan = 100): Promise<string | null> {
-  const n = Number(await ctx.escrow.callCount());
-  for (let i = n - 1; i >= Math.max(0, n - scan); i--) {
+  const n = Number(await ctx.escrow.nextCallId());
+  for (let i = n - 1; i >= Math.max(Number(FIRST_CALL_ID), n - scan); i--) {
     const cc = await ctx.escrow.getCall(String(i));
     if (cc.commit.toLowerCase() === c.commit.toLowerCase() && cc.seller === c.seller.toLowerCase()) {
       updateCall(c.commit, { callId: String(i) }, ctx.file);
@@ -322,10 +355,16 @@ async function recoverId(ctx: SellCtx, c: SellerCall, scan = 100): Promise<strin
   return null;
 }
 
+/**
+ * Your local calls on the contract in use. Calls saved against another contract (CallEscrow v1, ids below 1000)
+ * stay in the file but are not touched: v1 is retired and the market settles what was left open on it.
+ */
 function pick(ctx: SellCtx, which: string): SellerCall[] {
-  const calls = loadCalls(ctx.file).filter((c) => c.seller.toLowerCase() === ctx.account.evm.toLowerCase());
+  const mine = loadCalls(ctx.file).filter((c) => c.seller.toLowerCase() === ctx.account.evm.toLowerCase());
+  const calls = mine.filter((c) => c.contract.toLowerCase() === ctx.escrow.address.toLowerCase());
   if (which === "all") return calls;
   const c = calls.find((x) => x.callId === which);
+  if (!c && mine.some((x) => x.callId === which)) throw new Error(`call ${which} is on another contract (${mine.find((x) => x.callId === which)!.contract}), not ${ctx.escrow.address}: the retired v1 escrow's open calls are settled by the market`);
   if (!c) throw new Error(`call ${which} is not in ${ctx.file}`);
   return [c];
 }
@@ -341,7 +380,9 @@ export type PostResult = { callId: string; up: boolean; commit: string; tx: stri
 export async function postCall(ctx: SellCtx, up: boolean, bondHbar: string | number = "0.6"): Promise<PostResult> {
   const bond = hbarToTinybar(bondHbar);
   if (bond < SELL_TERMS.minBondTinybar) throw new Error(`bond must be at least ${tinybarToHbar(SELL_TERMS.minBondTinybar)} HBAR per buyer (the market's floor)`);
-  const [listingFee, horizon] = await Promise.all([ctx.escrow.listingFee(), marketHorizon(ctx)]);
+  const [listingFee, horizon, minBond] = await Promise.all([ctx.escrow.listingFee(), marketHorizon(ctx), ctx.escrow.minBond()]);
+  if (bond < minBond) throw new Error(`bond must be at least ${tinybarToHbar(minBond)} HBAR per buyer (the contract's minBond)`);
+  if (horizon < SELL_TERMS.minHorizonS) throw new Error(`the market's horizon is ${horizon}s, but CallEscrow needs at least ${SELL_TERMS.minHorizonS}s`);
   const value = bond * BigInt(SELL_TERMS.maxBuyers) + listingFee;
   const salt = hexlify(randomBytes(32));
   const seller = getAddress(ctx.account.evm);
@@ -387,7 +428,7 @@ export async function sealCall(ctx: SellCtx, callId: string): Promise<SealResult
 
 export type StepResult = { callId: string; action: string; tx?: string; link?: string; note?: string };
 
-/** Reveal expired, unrevealed calls from the local file (never before expiry: the direction would leak). */
+/** Reveal expired, unrevealed calls from the local file (never before expiry: the contract reverts, by design). */
 export async function revealCalls(ctx: SellCtx, which = "all"): Promise<StepResult[]> {
   const out: StepResult[] = [];
   for (const c of pick(ctx, which)) {
@@ -427,13 +468,17 @@ export async function revealCalls(ctx: SellCtx, which = "all"): Promise<StepResu
 }
 
 /**
- * Settle after expiry (permissionless; any call id works, `all` = yours from the local file). Same path choice as the
- * market: `settle(id, roundId)` with the first Chainlink round at/after expiry, else `settleAtLatest` when the feed
- * hasn't updated since expiry or the call was never revealed by its deadline (MISS).
+ * Settle after expiry (permissionless; any v2 call id works, `all` = yours from the local file). Same search as the
+ * market: `settle(id, startRound, endRound)` with the first Chainlink round after posting and the round in force
+ * at expiry; `settle(id, 0, endRound)` when no round landed during the call (VOID); `settle(id, 0, 0)` for a call
+ * never revealed by its deadline (MISS).
  */
 export async function settleCalls(ctx: SellCtx, which = "all", graceS = 10): Promise<StepResult[]> {
+  if (which !== "all" && /^\d+$/.test(which) && BigInt(which) < FIRST_CALL_ID) {
+    return [{ callId: which, action: "skip", note: "a v1 call (retired contract): the market settles what was left open on it" }];
+  }
   const ids: { id: string; commit?: string }[] =
-    which === "all" ? pick(ctx, "all").filter((c) => c.callId && !c.outcome).map((c) => ({ id: c.callId!, commit: c.commit })) : [{ id: which, commit: loadCalls(ctx.file).find((c) => c.callId === which)?.commit }];
+    which === "all" ? pick(ctx, "all").filter((c) => c.callId && !c.outcome).map((c) => ({ id: c.callId!, commit: c.commit })) : [{ id: which, commit: loadCalls(ctx.file).find((c) => c.callId === which && c.contract.toLowerCase() === ctx.escrow.address.toLowerCase())?.commit }];
   const out: StepResult[] = [];
   for (const { id, commit } of ids) {
     const cc = await ctx.escrow.getCall(id);
@@ -447,28 +492,30 @@ export async function settleCalls(ctx: SellCtx, which = "all", graceS = 10): Pro
       out.push({ callId: id, action: "wait", note: `settle from ${cc.expiry + graceS - t}s from now` });
       continue;
     }
-    let path: "settle" | "settleAtLatest";
-    let roundId: bigint | null = null;
+    let startRound = 0n;
+    let endRound = 0n;
+    let how = "settle(0, 0): never revealed";
     if (!cc.revealed) {
       if (t < cc.revealDeadline) {
         out.push({ callId: id, action: "wait", note: "not revealed yet: reveal first (or wait for the reveal deadline: then it settles as a MISS)" });
         continue;
       }
-      path = "settleAtLatest";
     } else {
-      const ch = await chooseSettle(cc.expiry, t, await ctx.escrow.latestRound(), (r) => ctx.escrow.getRound(r), graceS);
-      if (ch.kind === "wait") {
-        out.push({ callId: id, action: "wait", note: ch.reason });
+      const plan = await planSettle(cc, t, await ctx.escrow.latestRound(), (r: bigint) => ctx.escrow.getRound(r), graceS);
+      if (plan.kind === "wait" || plan.kind === "stuck") {
+        out.push({ callId: id, action: plan.kind === "wait" ? "wait" : "error", note: plan.kind === "wait" ? plan.reason : `the feed cannot prove this call's rounds yet: ${plan.reason}` });
         continue;
       }
-      path = ch.kind === "round" ? "settle" : "settleAtLatest";
-      roundId = ch.kind === "round" ? ch.roundId : null;
+      endRound = plan.endRound;
+      startRound = plan.kind === "price" ? plan.startRound : 0n;
+      how = plan.kind === "price" ? `settle(start ${startRound}, end ${endRound})` : `settle(0, end ${endRound}): no Chainlink round during the call`;
     }
     try {
-      const tx = path === "settle" ? await ctx.escrow.settle(id, roundId!) : await ctx.escrow.settleAtLatest(id);
+      const tx = await ctx.escrow.settle(id, startRound, endRound);
       const after = await ctx.escrow.getCall(id);
       if (commit) updateCall(commit, { settleTx: tx, outcome: after.outcome === "open" ? undefined : after.outcome }, ctx.file);
-      out.push({ callId: id, action: "settled", tx, link: hashscan.tx(tx), note: `${after.outcome.toUpperCase()} via ${path}${roundId !== null ? `(${roundId})` : ""}` });
+      const prices = after.startRound !== 0n ? ` (${Number(after.startPrice) / 1e8} -> ${Number(after.endPrice) / 1e8} USD)` : "";
+      out.push({ callId: id, action: "settled", tx, link: hashscan.tx(tx), note: `${after.outcome.toUpperCase()}${prices} via ${how}` });
     } catch (e) {
       out.push({ callId: id, action: /AlreadySettled/.test((e as Error).message) ? "skip" : "error", note: (e as Error).message });
     }
@@ -568,10 +615,11 @@ const printSteps = (rs: StepResult[]) => {
 const out = (o: unknown) => console.log(JSON.stringify(o, null, 2));
 
 export const SELL_USAGE = `usage: sell <command>
-  post <up|down> [--bond <hbar>]       post a sealed call (bond per buyer, default 0.6; 3 buyer slots + 0.1 listing fee)
+  post <up|down> [--bond <hbar>]       post a sealed call (bond per buyer, default and minimum 0.6; 3 buyer slots + 0.1 listing fee)
+                                        up/down is measured from the first Chainlink round AFTER your post to the price in force at expiry
   seal <callId>                         (re)send a call's secret to the market
-  reveal <callId|all>                   reveal your expired, unrevealed calls
-  settle <callId|all>                   settle expired calls (permissionless)
+  reveal <callId|all>                   reveal your expired, unrevealed calls (the contract rejects a reveal before expiry)
+  settle <callId|all>                   settle expired calls (permissionless; the market only settles calls with buyers)
   status                                your on-chain record and your calls
   register <label> "<description>" [--url https://…]   get <label>.<root> on ENS (after your first call)
   add --json for machine output`;
