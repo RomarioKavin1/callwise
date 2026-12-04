@@ -4,7 +4,8 @@ import nextTs from "eslint-config-next/typescript";
 const config = [
   ...nextVitals,
   ...nextTs,
-  { ignores: [".next/**", "node_modules/**", "next-env.d.ts", ".impeccable/**"] },
+  // components/reactbits holds vendored React Bits source, kept unmodified (see its header).
+  { ignores: [".next/**", "node_modules/**", "next-env.d.ts", ".impeccable/**", "components/reactbits/**"] },
 ];
 
 export default config;
