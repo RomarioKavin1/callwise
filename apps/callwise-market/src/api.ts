@@ -74,6 +74,7 @@ export function callView(c: CallRec, root: string | null, px: number | null) {
     coverHbar: Number(c.coverPerBuyer) / 1e8,
     bondHbar: Number(c.bondPerBuyer) / 1e8,
     buyers: c.buyers.length,
+    buyerAccounts: c.buyers.map((b) => b.account),
     maxBuyers: c.maxBuyers,
     ...(c.revealed || c.settled ? { up: c.up ?? null } : {}),
     ...(c.settled ? { outcome: c.outcome, endPrice: c.endPrice, endPriceUsd: c.endPrice ? Number(c.endPrice) / 1e8 : null, settledAt: c.settledAt, settlePath: c.settlePath } : {}),

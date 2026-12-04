@@ -107,7 +107,7 @@ export async function runCycle(opts: CycleOpts) {
   }
   const byEvm = new Map(sellers.filter((s) => s.evm).map((s) => [s.evm!, s]));
   const eligible = calls.filter((c) => byEvm.has(c.sellerEvm?.toLowerCase())).map((c) => ({ ...c, seller: byEvm.get(c.sellerEvm.toLowerCase())!.label }));
-  const ranked = rankCalls(eligible, sellers, tradeEdge).filter((q) => !st.bought[q.callId]);
+  const ranked = rankCalls(eligible, sellers, tradeEdge, undefined, acct?.id).filter((q) => !st.bought[q.callId]);
   rec.open = ranked.length;
   const best: Quote | undefined = ranked.find((q) => q.ev > CFG.minEv);
   if (!best) return finish(ranked.length ? `no positive-EV call (best EV ${ranked[0].ev} at p ${ranked[0].p})` : "no open call from an ENS-listed seller");

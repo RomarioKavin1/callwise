@@ -11,7 +11,7 @@ rsync -az --delete \
   --exclude node_modules --exclude .git --exclude .claude --exclude '.env*' --exclude '.state' --exclude '.state.json' \
   --exclude '*.log' --exclude '*.keys.json' --exclude '.next' --exclude 'spikes' \
   "$ROOT/" "$HOST:callwise/app/"
-scp -q "$ROOT/deploy/callwise/docker-compose.yml" "$HOST:callwise/docker-compose.yml"
+scp -q "$ROOT/deploy/callwise/docker-compose.yml" "$ROOT/deploy/callwise/docker-compose.buyer.yml" "$HOST:callwise/"
 # Remote .env: whitelist of keys, values never printed.
 grep -E '^(HEDERA_NETWORK|CW_MARKET_ID|CW_MARKET_KEY|CW_MARKET_EVM|CW_MOMO_ID|CW_MOMO_KEY|CW_MOMO_EVM|CW_NEWSY_ID|CW_NEWSY_KEY|CW_NEWSY_EVM|CW_BUYER_ID|CW_BUYER_EVM|CW_MARKET_SEPOLIA_KEY|CW_MARKET_SEPOLIA_ADDR|SEPOLIA_RPC|CALLWISE_ENS|ANTHROPIC_API_KEY|CALLWISE_[A-Z_]+)=' "$ROOT/.env" \
   | grep -vE '^(HEDERA_OPERATOR_KEY|SEPOLIA_OWNER_KEY)=' \

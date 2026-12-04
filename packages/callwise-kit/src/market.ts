@@ -41,6 +41,8 @@ export type ApiCall = {
   coverHbar: number;
   bondHbar: number;
   buyers: number;
+  /** Hedera accounts that already bought this call (a buyer can hold each call once). */
+  buyerAccounts?: string[];
   maxBuyers: number;
   demo?: boolean;
 };
@@ -114,9 +116,10 @@ export type Quote = {
 };
 
 /** Rank buyable calls by EV (needs ≥ 30 s left in the buy window and a free slot). */
-export function rankCalls(calls: ApiCall[], sellers: Pick<SellerView, "label" | "hits" | "misses">[], tradeEdge: number, now = Math.floor(Date.now() / 1000)): Quote[] {
+export function rankCalls(calls: ApiCall[], sellers: Pick<SellerView, "label" | "hits" | "misses">[], tradeEdge: number, now = Math.floor(Date.now() / 1000), self?: string): Quote[] {
   return calls
     .filter((c) => c.status === "open" && c.buyers < c.maxBuyers && c.buyDeadline - now >= 30)
+    .filter((c) => !self || !(c.buyerAccounts ?? []).includes(self))
     .map((c) => {
       const s = sellers.find((x) => x.label === c.seller);
       const p = posteriorP(s?.hits ?? 0, s?.misses ?? 0);
@@ -143,9 +146,9 @@ export function rankCalls(calls: ApiCall[], sellers: Pick<SellerView, "label" | 
 export const defaultTradeEdge = () => Number(process.env.CALLWISE_TRADE_EDGE ?? 0.5);
 
 /** Quote one call (`callId`) or the best open one (`"best"`). */
-export async function quote(m: Market, which: string = "best", tradeEdge = defaultTradeEdge()): Promise<{ quote: Quote | null; ranked: Quote[] }> {
+export async function quote(m: Market, which: string = "best", tradeEdge = defaultTradeEdge(), self = process.env.HEDERA_ACCOUNT_ID): Promise<{ quote: Quote | null; ranked: Quote[] }> {
   const [calls, sellers] = await Promise.all([getCalls(m, "open"), listSellers(m)]);
-  const ranked = rankCalls(calls, sellers, tradeEdge);
+  const ranked = rankCalls(calls, sellers, tradeEdge, undefined, self);
   const q = which === "best" ? (ranked[0] ?? null) : (ranked.find((r) => r.callId === String(which)) ?? null);
   return { quote: q, ranked };
 }
