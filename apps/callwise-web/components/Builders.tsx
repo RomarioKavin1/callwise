@@ -27,7 +27,7 @@ function Copy({ text }: { text: string }) {
   );
 }
 
-function Cmd({ text }: { text: string }) {
+export function Cmd({ text }: { text: string }) {
   return (
     <div className="cmd">
       <pre tabIndex={0}>
