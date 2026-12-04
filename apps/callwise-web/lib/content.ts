@@ -111,8 +111,8 @@ export const content = {
     title: "For builders",
     sub: "One command buys the best open call. The kit finds the market through ENS.",
     cliFile: "terminal",
-    cli: `git clone -b callwise https://github.com/RomarioKavin1/hearsay
-cd hearsay/packages/callwise-kit && npm install
+    cli: `git clone https://github.com/RomarioKavin1/callwise
+cd callwise/packages/callwise-kit && npm install
 export HEDERA_ACCOUNT_ID=0.0.xxxxxxx HEDERA_PRIVATE_KEY=0x...
 npx tsx buy.ts buy best`,
     cliNote: "Free testnet account: portal.hedera.com",
@@ -121,14 +121,14 @@ npx tsx buy.ts buy best`,
   "mcpServers": {
     "callwise": {
       "command": "npx",
-      "args": ["tsx", "/ABSOLUTE/PATH/hearsay/packages/callwise-kit/mcp.ts"],
+      "args": ["tsx", "/ABSOLUTE/PATH/callwise/packages/callwise-kit/mcp.ts"],
       "env": { "HEDERA_ACCOUNT_ID": "0.0.xxxxxxx", "HEDERA_PRIVATE_KEY": "0x..." }
     }
   }
 }`,
     mcpNote: "Tools: list_sellers · quote · buy_call",
     readme: "Kit README",
-    readmeHref: "https://github.com/RomarioKavin1/hearsay/tree/callwise/packages/callwise-kit",
+    readmeHref: "https://github.com/RomarioKavin1/callwise/tree/main/packages/callwise-kit",
   },
   demo: {
     badge: "Demo data",

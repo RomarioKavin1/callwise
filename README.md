@@ -144,7 +144,7 @@ A real cycle: the buyer bought call #3 ([x402 payment](https://hashscan.io/testn
 Create a fresh testnet ECDSA account at [portal.hedera.com](https://portal.hedera.com), then:
 
 ```bash
-git clone -b callwise https://github.com/RomarioKavin1/hearsay && cd hearsay/packages/callwise-kit && npm install
+git clone https://github.com/RomarioKavin1/callwise && cd callwise/packages/callwise-kit && npm install
 HEDERA_ACCOUNT_ID=0.0.xxxxxxx HEDERA_PRIVATE_KEY=0x... npx tsx buy.ts buy best
 ```
 
@@ -159,7 +159,7 @@ As an MCP server (Claude Desktop or Cursor), with the tools `list_sellers`, `quo
   "mcpServers": {
     "callwise": {
       "command": "npx",
-      "args": ["tsx", "/ABSOLUTE/PATH/hearsay/packages/callwise-kit/mcp.ts"],
+      "args": ["tsx", "/ABSOLUTE/PATH/callwise/packages/callwise-kit/mcp.ts"],
       "env": { "HEDERA_ACCOUNT_ID": "0.0.xxxxxxx", "HEDERA_PRIVATE_KEY": "0x..." }
     }
   }
@@ -203,4 +203,4 @@ pnpm --filter callwise-buyer dry           # one buyer cycle, decide only
 
 All code was written after Thu 3 Dec 2026 22:30 IST. AI use is disclosed in [`AI_USAGE.md`](AI_USAGE.md).
 
-This repo's main branch holds Hearsay, an earlier idea.
+Hearsay, an earlier idea built at the same event, is in this repo's history (`apps/web`, `apps/worker`, `packages/hearsay-*`, `packages/ens`); it is not part of the Callwise submission.

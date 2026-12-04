@@ -1,7 +1,7 @@
 // Public configuration: endpoints and ids only.
 export const API = (process.env.NEXT_PUBLIC_CALLWISE_API ?? "").replace(/\/+$/, "");
 export const TOPIC = process.env.NEXT_PUBLIC_CALLWISE_TOPIC || "";
-export const GITHUB = process.env.NEXT_PUBLIC_CALLWISE_GITHUB || "https://github.com/RomarioKavin1/hearsay";
+export const GITHUB = process.env.NEXT_PUBLIC_CALLWISE_GITHUB || "https://github.com/RomarioKavin1/callwise";
 export const ENS_APP = (process.env.NEXT_PUBLIC_ENS_APP_BASE || "https://sepolia.app.ens.domains").replace(/\/+$/, "");
 
 export const hashscan = {

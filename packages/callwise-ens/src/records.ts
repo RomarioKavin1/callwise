@@ -22,7 +22,7 @@ export function contractRecord(): string {
 }
 
 export function callwiseUrl(): string {
-  return env("CALLWISE_URL", false) || "https://github.com/RomarioKavin1/hearsay/tree/callwise";
+  return env("CALLWISE_URL", false) || "https://github.com/RomarioKavin1/callwise/tree/main";
 }
 
 const SELLER_PITCH: Record<SellerLabel, { description: string; style: string }> = {

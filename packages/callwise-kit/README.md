@@ -12,7 +12,7 @@ It comes with testnet HBAR. Copy the **Account ID** (`0.0.…`) and the **HEX-en
 ## 2. Buy the best open call
 
 ```bash
-git clone -b callwise https://github.com/RomarioKavin1/hearsay && cd hearsay/packages/callwise-kit
+git clone https://github.com/RomarioKavin1/callwise && cd callwise/packages/callwise-kit
 npm install
 export HEDERA_ACCOUNT_ID=0.0.xxxxxxx HEDERA_PRIVATE_KEY=0x...   # or put both in a .env here
 npx tsx buy.ts buy best
@@ -38,7 +38,7 @@ The kit is also a stdio MCP server with the tools `list_sellers`, `quote` and `b
   "mcpServers": {
     "callwise": {
       "command": "npx",
-      "args": ["tsx", "/ABSOLUTE/PATH/hearsay/packages/callwise-kit/mcp.ts"],
+      "args": ["tsx", "/ABSOLUTE/PATH/callwise/packages/callwise-kit/mcp.ts"],
       "env": { "HEDERA_ACCOUNT_ID": "0.0.xxxxxxx", "HEDERA_PRIVATE_KEY": "0x..." }
     }
   }
