@@ -225,10 +225,12 @@ describe("start price of a running call", () => {
     store.state.calls["1000"] = rec("1000", { postedAt: t - 600, expiry: t + 3000 });
     store.state.calls["1001"] = rec("1001", { postedAt: t - 100, expiry: t + 3500 });
     store.state.calls["3"] = rec("3", { v: 1, postedAt: t - 600, expiry: t + 3000 });
-    setFeed([t - 900, t - 300, t - 200]);
+    store.state.calls["1002"] = rec("1002", { postedAt: t - 4000, expiry: t - 400 }); // expired with no round in it
+    setFeed([t - 5000, t - 300, t - 200]);
     await CallwiseAgent.prototype.fillStartPrices.call({ store } as never);
     expect(store.state.calls["1000"]).toMatchObject({ startRound: (PH + 2n).toString(), startPrice: "5000002" });
     expect(store.state.calls["1001"].startPrice).toBeUndefined(); // no round after its post yet
     expect(store.state.calls["3"].startPrice).toBeUndefined(); // v1: untouched
+    expect(store.state.calls["1002"].startPrice).toBeUndefined(); // its first round came after expiry: it will be VOID
   });
 });

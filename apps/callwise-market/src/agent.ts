@@ -227,7 +227,8 @@ export class CallwiseAgent {
     const latest = await latestRound();
     for (const r of open) {
       const s = await startRoundSoFar(r.postedAt, latest, getRound);
-      if (!s || s.answer === undefined) continue;
+      // A first round that lands after expiry is not a start price: that call settles VOID.
+      if (!s || s.answer === undefined || s.updatedAt > r.expiry) continue;
       this.store.update((st) => Object.assign(st.calls[r.id], { startPrice: s.answer!.toString(), startRound: s.roundId.toString() }));
     }
   }
