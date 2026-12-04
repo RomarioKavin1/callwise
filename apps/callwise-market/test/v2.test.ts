@@ -241,12 +241,13 @@ describe("register eligibility across contracts", () => {
     const a = "0x" + "a".repeat(40);
     const b = "0x" + "b".repeat(40);
     const c = "0x" + "c".repeat(40);
-    const calls = [
-      { id: "7", v: 1, seller: a, settled: true, buyers: ["0x1"] }, // v1 history
-      { id: "1003", v: 2, seller: b, settled: true, buyers: ["0x1"] }, // v2
+    type CallRecLike = Parameters<typeof settledCallsWithBuyers>[0][number];
+    const calls = ([
+      { id: "7", v: 1, seller: a, settled: true, buyers: [{}] }, // v1 history
+      { id: "1003", v: 2, seller: b, settled: true, buyers: [{}] }, // v2
       { id: "1004", v: 2, seller: c, settled: true, buyers: [] }, // nobody bought
-      { id: "1005", v: 2, seller: c, settled: false, buyers: ["0x1"] }, // still open
-    ];
+      { id: "1005", v: 2, seller: c, settled: false, buyers: [{}] }, // still open
+    ] as unknown) as CallRecLike[];
     expect(settledCallsWithBuyers(calls, a)).toBe(1);
     expect(settledCallsWithBuyers(calls, b.toUpperCase().replace("0X", "0x"))).toBe(1);
     expect(settledCallsWithBuyers(calls, c)).toBe(0);
