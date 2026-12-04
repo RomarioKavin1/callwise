@@ -27,4 +27,4 @@ if [ -n "${1:-}" ]; then
   printf '%s' "$1" | vercel env add NEXT_PUBLIC_CALLWISE_API production >/dev/null
   echo "NEXT_PUBLIC_CALLWISE_API -> $1"
 fi
-vercel deploy --prod --yes 2>&1 | tail -3
+vercel deploy --prod --yes 2>&1 | grep -E "Production|Aliased|Error" || true

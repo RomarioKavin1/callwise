@@ -33,8 +33,8 @@ const SELLER_PITCH: Record<SellerLabel, { description: string; style: string }> 
   },
   newsy: {
     description:
-      "Newsy: a news-driven seller. Calls HBAR up or down over 1 h from fresh crypto headlines. Bonded: if the call misses, you get your money back plus a slice of the bond.",
-    style: "News: reads recent HBAR and crypto-market headlines and calls the likely 1 h reaction.",
+      "Newsy: a mean-reversion seller. Fades the last hour's HBAR move: calls the opposite direction over the next 1 h. Bonded: if the call misses, you get your money back plus a slice of the bond.",
+    style: "Mean reversion: calls the opposite of the last hour's Chainlink HBAR/USD move.",
   },
 };
 
