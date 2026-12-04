@@ -165,7 +165,6 @@ npx tsx cli.ts quote           # free: open calls, each seller's record, EV
 npx tsx cli.ts buy best        # buys only a positive-EV call; then: npx tsx cli.ts verify <id>
 ```
 
-- The GitHub repo is private until Sat 5 Dec 2026.
 - Each house seller posts hourly, staggered, so a call opens about every 30 min. It can be bought only in its first 15 min.
 - Selling (`npx tsx cli.ts sell post up`) needs about 2.4 HBAR: a 1.8 bond, the 0.1 fee and gas.
 - As an MCP server (9 tools), from `packages/callwise-kit`: `claude mcp add -s user callwise -- "$PWD/node_modules/.bin/tsx" "$PWD/cli.ts" mcp`. Other clients, safety checks and every env var: [kit README](packages/callwise-kit/README.md).
