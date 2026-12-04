@@ -18,6 +18,10 @@ import { sellerPitch } from "./records.ts";
 const provider = getProvider();
 const GATE_MD = join(dirname(fileURLToPath(import.meta.url)), "..", "GATE.md");
 
+/** One line that replays a reverted tx as an eth_call at its parent block and decodes the custom error. */
+const REPLAY =
+  "RPC=https://sepolia.gateway.tenderly.co; TX=0xTX_HASH; T=$(cast tx $TX --json --rpc-url $RPC); cast decode-error --sig 'EACUnauthorizedAccountRoles(uint256 resource,uint256 roleBitmap,address account)' $(cast call $(jq -r .to <<<$T) $(jq -r .input <<<$T) --from $(jq -r .from <<<$T) --block $(($(jq -r .blockNumber <<<$T)-1)) --rpc-url $RPC 2>&1 | grep -o '0x[0-9a-f]\\{16,\\}')";
+
 interface Row {
   what: string;
   expect: "OK" | "refused";
@@ -42,8 +46,11 @@ async function sendRefused(res: Contract, signer: Wallet, dns: string, key: stri
     await r.setText.staticCall(dns, key, value);
     return { refused: false, reason: "eth_call succeeded", hash: "" };
   } catch (e) {
-    const err = e as { revert?: { name?: string; args?: unknown[] }; shortMessage?: string };
-    reason = err.revert ? `${err.revert.name}(resource, ROLE_SET_TEXT, ${String(err.revert.args?.[2])})` : (err.shortMessage ?? String(e));
+    const err = e as { revert?: { name?: string; args?: unknown[] }; shortMessage?: string; data?: string };
+    // Fully decoded: resource is keccak256(text key), roleBitmap 16 is ROLE_SET_TEXT, account is the refused sender.
+    reason = err.revert
+      ? `\`${err.revert.name}(resource = 0x${BigInt(String(err.revert.args?.[0])).toString(16).padStart(64, "0")}, roleBitmap = ${String(err.revert.args?.[1])}, account = ${String(err.revert.args?.[2])})\`${err.data ? `, revert data \`${err.data}\`` : ""}`
+      : (err.shortMessage ?? String(e));
   }
   const tx = (await r.setText(dns, key, value, { gasLimit: 120_000n })) as ContractTransactionResponse;
   const rc = await provider.waitForTransaction(tx.hash);
@@ -97,8 +104,10 @@ async function main() {
     "",
     `- Root: \`${root}\` (resolver per name; \`momo.${root}\` resolver ${addrLink(resolverAddr)})`,
     `- momo key ${addrLink(momo.address)}, market key ${addrLink(market.address)}`,
-    "- Roles: momo key holds `ROLE_SET_TEXT` only for `description`, `agent-context`, `url`; the market key only for the eight stats keys. Granted with `grantSetterRoles` (per text key, on momo's own resolver).",
-    "- Refusals: the eth_call revert reason, plus a real tx sent with a fixed gas limit, which reverts on-chain (status 0).",
+    "- Roles: momo key holds `ROLE_SET_TEXT` only for `description`, `agent-context`, `url`; the market key only for the stats keys. Granted with `grantSetterRoles` (per text key, on momo's own resolver).",
+    "- Refusals: the decoded eth_call revert reason (`resource` = keccak256 of the text key, `roleBitmap` 16 = `ROLE_SET_TEXT`), plus a real tx sent with a fixed gas limit, which reverts on-chain (status 0).",
+    "- To decode a reverted tx again, replay it read-only at its parent block (needs `cast`, `jq` and an RPC with historical state):",
+    "  `" + REPLAY + "`",
     "",
     "| # | Action | Expected | Result | Tx | Detail |",
     "|---|---|---|---|---|---|",
