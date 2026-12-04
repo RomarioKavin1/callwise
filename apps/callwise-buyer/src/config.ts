@@ -27,9 +27,12 @@ export const CFG = {
   /** Assumed HBAR value of acting on a correct call (see README: an assumption, not data). */
   // Value (HBAR) of acting on a right call (and lost on a wrong one). Assumption: a ~400 HBAR book x ~0.5 % average
   // 1 h move = ~2 HBAR. Break-even hit rate at the 0.6/0.6 terms is then ~64 %, so weaker sellers are skipped.
-  // The live testnet swap is capped at 2 HBAR, so the trade is a proxy for that book, not the book itself.
+  // The live testnet swap is 1 HBAR, so the trade is a proxy for that book, not the book itself. What the swap
+  // really made or lost is measured per position (src/pnl.ts) and logged to HCS as `kind: "position"`.
   tradeEdge: num("CALLWISE_TRADE_EDGE", 2),
-  /** Swap size = capHbar * implied confidence, never above capHbar. */
+  /** Fixed size of the swap made on each bought call (HBAR). Never above swapCapHbar. */
+  swapHbar: num("CALLWISE_BUYER_SWAP_HBAR", 1),
+  /** Hard cap the SwapCap policy enforces on any swap (HBAR). */
   swapCapHbar: num("CALLWISE_BUYER_SWAP_CAP_HBAR", 2),
   slippageBps: num("CALLWISE_BUYER_SLIPPAGE_BPS", 500),
   /** Lifetime HBAR budget for buys + swaps tracked in .state (the agent stops buying past it). */
@@ -47,6 +50,9 @@ export function buyerAccount(): Account {
   if (!id || !key || !evm) throw new Error("missing CW_BUYER_ID / CW_BUYER_KEY / CW_BUYER_EVM");
   return { id, key, evm: evm.toLowerCase() };
 }
+
+/** The buyer's decisions topic on testnet (used when no state file or env var names one). */
+export const DECISIONS_TOPIC = "0.0.11720787";
 
 export const lz = (id: string) => "0x" + BigInt(id.split(".")[2]).toString(16).padStart(40, "0");
 export const log = (...a: unknown[]) => console.log(new Date().toISOString().slice(11, 19), "[buyer]", ...a);

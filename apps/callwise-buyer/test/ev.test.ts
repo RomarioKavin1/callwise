@@ -25,10 +25,11 @@ describe("EV maths (EV = p*(edge - price) + (1-p)*(cover + bond - price - edge),
 });
 
 describe("trade sizing", () => {
-  it("is cap * implied confidence and never above the cap", () => {
-    expect(swapSize(0.5, 2)).toBe(1);
-    expect(swapSize(0.8 / 1.6, 2)).toBe(1);
-    expect(swapSize(1.5, 2)).toBe(2);
+  it("is a fixed size (1 HBAR by default), never above the cap, and does not depend on the call's terms", () => {
+    expect(swapSize()).toBe(1);
+    expect(swapSize(1, 2)).toBe(1);
+    expect(swapSize(1.239, 2)).toBe(1.23);
+    expect(swapSize(5, 2)).toBe(2);
     expect(swapSize(-1, 2)).toBe(0);
     expect(swapSize(Number.NaN, 2)).toBe(0);
   });
