@@ -7,6 +7,7 @@ import { HowItWorks } from "@/components/HowItWorks";
 import { Proof } from "@/components/Proof";
 import { Receipts } from "@/components/Receipts";
 import { TopBar } from "@/components/TopBar";
+import { Trust } from "@/components/Trust";
 import { getBoard } from "@/lib/api";
 import { ENS_APP, GITHUB, TOPIC, hashscan } from "@/lib/config";
 import { content } from "@/lib/content";
@@ -46,8 +47,9 @@ export default async function Home() {
         <HowItWorks />
         <Receipts settlements={board.settlements} />
         <Books stats={board.stats} ledgerTopic={board.topics?.ledger ?? null} />
-        <Proof />
         <Builders />
+        <Proof />
+        <Trust />
       </main>
       <footer className="foot">
         <div className="foot-row">

@@ -1,40 +1,59 @@
+"use client";
+// "Start here": one install line, then four short tracks (buy, sell, wire up an agent, verify), each a few numbered
+// steps with one plain sentence and one command. Copy buttons, no walls of text.
+import { useState } from "react";
 import { content } from "@/lib/content";
-import { Ext } from "./bits";
 import { Deco } from "./Deco";
 
 const c = content.builders;
+type Tab = (typeof c.tabs)[number];
 
-function CodeWin({ file, code, note, tone }: { file: string; code: string; note: string; tone: "cli" | "mcp" }) {
+function Copy({ text }: { text: string }) {
+  const [done, setDone] = useState(false);
   return (
-    <figure className={`win win--code win--${tone}`}>
-      <div className="win-bar">
-        <h3>{file}</h3>
-        <span className="win-btns" aria-hidden="true">
-          <i />
-          <i />
-          <i />
-        </span>
-      </div>
-      <pre className="code" tabIndex={0} aria-label={`${file}, example`}>
+    <button
+      type="button"
+      className="copy"
+      onClick={() => {
+        void navigator.clipboard?.writeText(text).then(() => {
+          setDone(true);
+          setTimeout(() => setDone(false), 1400);
+        });
+      }}
+      aria-label="Copy command"
+    >
+      {done ? "copied" : "copy"}
+    </button>
+  );
+}
+
+function Cmd({ text }: { text: string }) {
+  return (
+    <div className="cmd">
+      <pre tabIndex={0}>
         <code>
-          {code.split("\n").map((line, i) => (
-            <span key={i} className={tone === "cli" && i === code.split("\n").length - 1 ? "code-hi" : undefined}>
-              {tone === "cli" && <span className="code-c" aria-hidden="true">$ </span>}
-              {line}
+          {text.split("\n").map((l, i) => (
+            <span key={i}>
+              <span className="code-c" aria-hidden="true">
+                ${" "}
+              </span>
+              {l}
               {"\n"}
             </span>
           ))}
         </code>
       </pre>
-      <figcaption className="code-note">{note}</figcaption>
-    </figure>
+      <Copy text={text} />
+    </div>
   );
 }
 
 export function Builders() {
+  const [id, setId] = useState<Tab["id"]>("buy");
+  const tab = c.tabs.find((t) => t.id === id) ?? c.tabs[0];
   return (
-    <section className="builders" id="builders" aria-labelledby="builders-title">
-      <div className="builders-copy">
+    <section className="builders start" id="builders" aria-labelledby="builders-title">
+      <div className="start-head">
         <div className="title-row">
           <h2 id="builders-title" className="section-title">
             {c.title}
@@ -42,14 +61,60 @@ export function Builders() {
           <Deco kind="atom" />
         </div>
         <p className="builders-sub">{c.sub}</p>
-        <p className="builders-more">
-          <Ext href={c.readmeHref}>{c.readme}</Ext>
-        </p>
       </div>
-      <div className="builders-wins">
-        <CodeWin file={c.cliFile} code={c.cli} note={c.cliNote} tone="cli" />
-        <CodeWin file={c.mcpFile} code={c.mcp} note={c.mcpNote} tone="mcp" />
+
+      <div className="start-install">
+        <span className="micro">00 · get the kit</span>
+        <Cmd text={c.install} />
       </div>
+
+      <div className="tabs" role="tablist" aria-label="What do you want to do?">
+        {c.tabs.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            id={`tab-${t.id}`}
+            aria-selected={t.id === id}
+            aria-controls={`panel-${t.id}`}
+            className={`pill tab${t.id === id ? " tab--on" : ""}`}
+            onClick={() => setId(t.id)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="tab-panel" role="tabpanel" id={`panel-${tab.id}`} aria-labelledby={`tab-${tab.id}`}>
+        <ol className="steps">
+          {tab.steps.map((s, i) => (
+            <li key={s.t} className="step tile">
+              <span className="step-n">{String(i + 1).padStart(2, "0")}</span>
+              <h3>{s.t}</h3>
+              <p>{s.d}</p>
+              {"cmd" in s && s.cmd && <Cmd text={s.cmd} />}
+            </li>
+          ))}
+        </ol>
+        {"json" in tab && tab.json && (
+          <figure className="win win--code win--mcp start-json">
+            <div className="win-bar">
+              <h3>mcp.json</h3>
+              <Copy text={tab.json} />
+            </div>
+            <pre className="code" tabIndex={0}>
+              <code>{tab.json}</code>
+            </pre>
+            <figcaption className="code-note">{tab.tools}</figcaption>
+          </figure>
+        )}
+      </div>
+
+      <p className="builders-more">
+        <a href={c.readmeHref} target="_blank" rel="noreferrer noopener">
+          {c.readme} ↗
+        </a>
+      </p>
     </section>
   );
 }
