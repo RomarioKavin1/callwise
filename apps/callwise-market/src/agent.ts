@@ -603,6 +603,11 @@ export class CallwiseAgent {
     };
   }
 
+  /** A Hedera account's EVM address (mirror node), e.g. to tell a seller buying its own call. */
+  payerEvm(accountId: string): Promise<string> {
+    return resolveEvm(accountId, TESTNET.mirror);
+  }
+
   /** Persist a settled x402 payment right away (before anything else can throw). */
   recordPaid(callId: string, pay: Payment): boolean {
     return recordPaid(this.store, callId, pay);

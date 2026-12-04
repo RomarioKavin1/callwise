@@ -5,6 +5,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { HTTPFacilitatorClient, x402HTTPResourceServer, x402ResourceServer } from "@x402/core/server";
 import { ExactHederaScheme } from "@x402/hedera/exact/server";
+import { inspectHederaTransaction } from "@x402/hedera";
 import { DEMO, ECON, HORIZON_S, PORT, TESTNET, hashscanContract, hashscanTopic, houseSet, log } from "./config.ts";
 import type { CallwiseAgent, SellerName } from "./agent.ts";
 import { SELLER_NAMES } from "./agent.ts";
@@ -13,6 +14,7 @@ import { ensReady, readCallwise } from "./ens.ts";
 import { currentOutside, verifyChain, type LedgerLine, type PnL } from "./ledger.ts";
 import { hasSecret, isBuyable, isRejection, termsProblem } from "./outside.ts";
 import { payerFromPaymentResponse } from "./payer.ts";
+import { SELF_BUY } from "./buy.ts";
 import { sellerRecord } from "./stats.ts";
 import type { CallRec, LedgerRow } from "./store.ts";
 
@@ -246,6 +248,25 @@ export function createX402(payTo: string): X402 {
   return { http, init: () => (init ??= http.initialize().catch((e) => ((init = null), Promise.reject(e)))) };
 }
 
+const ACCOUNT_ID = /^0\.0\.\d+$/;
+
+/**
+ * The paying account of a verified but not yet settled x402 payload: `payload.payer` (transferExecutor), or the one
+ * account debited by the partially signed transfer (cryptoTransfer). null when it can't be told (the buy then goes
+ * on, and completeBuy refunds a self-buy after settlement).
+ */
+export function payerFromPayload(paymentPayload: unknown): string | null {
+  const pl = (paymentPayload as { payload?: { payer?: unknown; transaction?: unknown } } | null)?.payload;
+  if (typeof pl?.payer === "string" && ACCOUNT_ID.test(pl.payer)) return pl.payer;
+  if (typeof pl?.transaction !== "string") return null;
+  try {
+    const debited = inspectHederaTransaction(pl.transaction).hbarTransfers.filter((t) => BigInt(t.amount) < 0n).map((t) => t.accountId);
+    return debited.length === 1 && ACCOUNT_ID.test(debited[0]) ? debited[0] : null;
+  } catch {
+    return null;
+  }
+}
+
 export function startApi(agent: CallwiseAgent, port = PORT, opts: { x402?: X402 } = {}): Server {
   const x402 = opts.x402 ?? createX402(agent.market.id);
   const slots = new Reservations();
@@ -286,6 +307,13 @@ export function startApi(agent: CallwiseAgent, port = PORT, opts: { x402?: X402 
         res.writeHead(r.response.status, { "access-control-allow-origin": ORIGIN, "access-control-expose-headers": "payment-required,payment-response", ...h });
         return res.end(typeof r.response.body === "string" ? r.response.body : JSON.stringify(r.response.body ?? {}));
       }
+      // A seller buying its own call: refuse before settlement when the payload names the payer (nothing is taken).
+      // When it can't be told here, completeBuy refunds it after settlement ("buyer is the seller").
+      const early = payerFromPayload((r as { paymentPayload?: unknown }).paymentPayload);
+      if (early && typeof agent.payerEvm === "function") {
+        const evm = await agent.payerEvm(early).catch(() => null);
+        if (evm && evm.toLowerCase() === c.seller.toLowerCase()) return send(res, 409, { error: "buyer is the seller: you can't buy your own call (no payment was taken)" });
+      }
       // Paid request: rate-limit per IP, settle, persist the payment at once, then cover.
       const t = Date.now();
       const recent = (hits.get(ip(req)) ?? []).filter((x) => t - x < 60_000);
@@ -310,7 +338,9 @@ export function startApi(agent: CallwiseAgent, port = PORT, opts: { x402?: X402 
       void agent.books.flush();
       if (!out.ok) {
         const error = out.refundTx
-          ? `cover failed, payment refunded: ${out.error}`
+          ? out.error === SELF_BUY
+            ? `payment refunded: ${SELF_BUY} (you can't buy your own call)`
+            : `cover failed, payment refunded: ${out.error}`
           : out.pending
             ? `payment received, cover not confirmed yet: ${out.error}`
             : `cover failed; the refund of your payment will be retried automatically: ${out.error}`;

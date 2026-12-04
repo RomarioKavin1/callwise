@@ -39,6 +39,8 @@ export type BuyResult =
   | { ok: false; error: string; refundTx: string | null; paymentTx: string; pending?: boolean };
 
 const ACCOUNT = /^0\.0\.\d+$/;
+/** The refund reason when the payer's EVM address is the call's seller: a seller can't buy its own call. */
+export const SELF_BUY = "buyer is the seller";
 const nowS = () => Math.floor(Date.now() / 1000);
 /** A pending payment no process is working on is resolved after this long (s)... */
 export const PENDING_GRACE_S = 600;
@@ -169,6 +171,12 @@ export async function completeBuy(deps: BuyDeps, callId: string, pay: Payment, p
     try {
       if (!call) throw new Error("unknown call");
       payerEvm = await deps.resolveEvm(pay.payer);
+      // A seller buying its own call would be its own buyer: never cover it. Thrown before the cover is attempted,
+      // so the catch below refunds it through the idempotent refund path.
+      if (payerEvm.toLowerCase() === call.seller.toLowerCase()) {
+        patch(store, tx, { evm: payerEvm });
+        throw new Error(SELF_BUY);
+      }
       patch(store, tx, { evm: payerEvm, coverAttemptAt: nowS() });
       const coverTx = await deps.cover(BigInt(callId), payerEvm, BigInt(call.coverPerBuyer));
       return markCovered(deps, tx, payerEvm, coverTx);
