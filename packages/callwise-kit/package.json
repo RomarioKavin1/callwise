@@ -9,8 +9,12 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "list": "tsx buy.ts list",
-    "buy": "tsx buy.ts buy",
+    "cli": "tsx cli.ts",
+    "wallet": "tsx cli.ts wallet",
+    "list": "tsx cli.ts list",
+    "quote": "tsx cli.ts quote",
+    "buy": "tsx cli.ts buy",
+    "verify": "tsx cli.ts verify",
     "mcp": "tsx mcp.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
@@ -30,5 +34,8 @@
     "@types/node": "^26.6.11",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
+  },
+  "bin": {
+    "callwise": "./cli.ts"
   }
 }

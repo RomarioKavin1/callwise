@@ -15,7 +15,8 @@ export const KIT = {
 export const ECON = { price: 1.0, cover: 0.6, bond: 0.6 };
 
 export const hashscan = {
-  tx: (idOrTs: string) => `https://hashscan.io/testnet/transaction/${idOrTs}`,
+  /** Accepts a consensus timestamp, an EVM tx hash, or a tx id in either `0.0.N@s.n` or `0.0.N-s-n` form. */
+  tx: (idOrTs: string) => `https://hashscan.io/testnet/transaction/${idOrTs.includes("@") ? idOrTs.replace("@", "-").replace(/\.(\d+)$/, "-$1") : idOrTs}`,
   account: (id: string) => `https://hashscan.io/testnet/account/${id}`,
   contract: (id: string) => `https://hashscan.io/testnet/contract/${id}`,
   topic: (id: string) => `https://hashscan.io/testnet/topic/${id}`,

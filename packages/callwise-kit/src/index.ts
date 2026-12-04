@@ -3,3 +3,8 @@ export * from "./ev.ts";
 export * from "./ens.ts";
 export * from "./market.ts";
 export * from "./buy.ts";
+export * from "./chain.ts";
+export * from "./verify.ts";
+export * from "./store.ts";
+export * from "./wallet.ts";
+export * from "./purchase.ts";
