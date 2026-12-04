@@ -17,6 +17,8 @@ import { loadState } from "./state.ts";
 
 export { PITCH_KEYS, STATS_KEYS, type PitchKey, type StatsKey } from "./config.ts";
 export { txLink, addrLink, ETHERSCAN } from "./config.ts";
+// Seller subnames (setup and the market's outside-seller registration).
+export { registerSeller, sellerLabelTaken, checkSellerLabel, SELLER_LABEL_RE, RESERVED_LABELS, type RegisterSellerOpts, type RegisterSellerResult } from "./subnames.ts";
 
 const resolverIface = new Interface([
   "function text(bytes32 node, string key) view returns (string)",
