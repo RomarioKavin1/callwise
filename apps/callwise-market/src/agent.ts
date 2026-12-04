@@ -1,17 +1,19 @@
-// The Callwise market agent: house sellers (momo, newsy), chain sync, and the 60 s settle loop.
+// The Callwise market agent: house sellers (momo, newsy), outside sellers (seal + ENS registration), chain sync,
+// and the 60 s settle loop.
 // Idempotent and crash-safe: every step re-reads the call on-chain before acting, and local state is saved
 // after each step (salts are stored before postCall is sent, so a crash can't lose a reveal).
 import { randomBytes } from "node:crypto";
 import { hexlify, type Signer, Wallet } from "ethers";
-import { AUTOPOST, DEMO, ECON, HORIZON_S, POST_INTERVAL_S, SETTLE_BACKSTOP_S, SETTLE_GRACE_S, agent, houseSet, log, type Agent } from "./config.ts";
+import { AUTOPOST, DEMO, ECON, HORIZON_S, OUTSIDE_REVEAL_BACKSTOP_S, POST_INTERVAL_S, SETTLE_BACKSTOP_S, SETTLE_GRACE_S, agent, houseSet, log, publicX402, type Agent } from "./config.ts";
 import { Books, Mutex } from "./market.ts";
 import { Escrow, getRound, latestRound, loadDeployment, recentPrices, revertName, type ChainCall } from "./escrow.ts";
-import { Hedera, evmTxFee, provider, sdkKey, sdkTxFee } from "./hedera.ts";
+import { Hedera, evmTxFee, mirror, provider, sdkKey, sdkTxFee } from "./hedera.ts";
 import { chooseSettle } from "./settlePath.ts";
 import { commitOf, momo, newsy } from "./strategy.ts";
 import { proofString, sellerRecord } from "./stats.ts";
-import { Store, type CallRec } from "./store.ts";
-import { writeSellerStats } from "./ens.ts";
+import { Store, type CallRec, type OutsideSeller } from "./store.ts";
+import { ensModule, invalidateEnsCache, writeSellerStats } from "./ens.ts";
+import { isRejection, parseSealBody, termsProblem, validateRegister, verifySeal, type Rejection } from "./outside.ts";
 import { completeBuy, retryRefunds, type BuyDeps } from "./buy.ts";
 import { resolveEvm } from "./payer.ts";
 import { TESTNET } from "./config.ts";
@@ -203,14 +205,21 @@ export class CallwiseAgent {
     let cc = await escrow.getCall(id);
     const t = now();
     if (cc.outcome === "open") {
-      // 1. reveal (house calls; only once the call has expired, so the direction never leaks early)
+      // 1. reveal, only once the call has expired, so the direction never leaks early.
+      //    House calls: the house seller reveals (its gas). Sealed outside calls: the seller should reveal; if it
+      //    hasn't OUTSIDE_REVEAL_BACKSTOP_S after expiry and buyers are in, the market reveals with the sealed salt
+      //    (market gas, booked) so the buyers aren't hostage to an offline seller.
       if (!cc.revealed && rec.salt !== undefined && rec.up !== undefined && t >= cc.expiry && t < cc.revealDeadline) {
         const s = rec.sellerName ? this.sellers[rec.sellerName as SellerName] : null;
-        if (s) {
+        const backstop = !s && rec.sealed && cc.buyers.length > 0 && t >= cc.expiry + OUTSIDE_REVEAL_BACKSTOP_S;
+        if (s || backstop) {
+          const signer = s ? s.signer : this.marketSigner;
+          const mutex = s ? s.mutex : this.marketMutex;
           try {
-            const hash = await s.mutex.run(() => escrow.reveal(s.signer, id, rec.up!, rec.salt!));
+            const hash = await mutex.run(() => escrow.reveal(signer, id, rec.up!, rec.salt!));
+            if (!s) this.books.trackFee("evm", hash, "gas");
             this.store.update((st) => (st.calls[rec.id].revealTx = hash));
-            log(`call #${rec.id} revealed ${rec.up ? "up" : "down"}`);
+            log(`call #${rec.id} revealed ${rec.up ? "up" : "down"}${s ? "" : " (market backstop for an outside seller)"}`);
           } catch (e) {
             log(`call #${rec.id} reveal failed: ${revertName(e, escrow.iface)}`);
           }
@@ -271,16 +280,17 @@ export class CallwiseAgent {
       this.books.announce({ t: "settle", callId: r.id, seller: r.sellerName ?? r.seller, up: cc.revealed ? cc.up : null, outcome: cc.outcome, startPrice: r.startPrice, endPrice: cc.endPrice.toString(), buyers: cc.buyers.length, tx: r.settleTx ?? null });
       this.store.update((st) => (st.calls[rec.id].hcs.settle = true));
     }
-    if (r.sellerName && !r.statsWritten) await this.writeStats(r.sellerName as SellerName, rec.id);
+    const label = this.statsLabel(r);
+    if (label && !r.statsWritten) await this.writeStats(label, r.seller, rec.id);
   }
 
-  /** Write a seller's on-chain stats to its ENS subname (market key; stats keys only). */
-  async writeStats(name: SellerName, callId?: string) {
+  /** Write a seller's on-chain stats to its ENS subname (market key; stats keys only). House or registered outside. */
+  async writeStats(name: string, evm: string, callId?: string, extra: { payTo?: string; x402?: string } = {}) {
     const escrow = this.escrow()!;
-    const s = await escrow.sellerStats(this.sellers[name].agent.evm);
+    const s = await escrow.sellerStats(evm);
     const record = sellerRecord(s, { bond: ECON.bond, cover: ECON.cover, proof: this.proof(), unrevealedInMisses: true });
     try {
-      const w = await writeSellerStats(name, record);
+      const w = await writeSellerStats(name, record, extra);
       if (!w) return null; // ENS not set up yet: retried on a later tick
       if (callId) this.store.update((st) => Object.assign(st.calls[callId], { statsWritten: true, ensTx: w.hash }));
       log(`ens stats ${w.name}: wilson ${record.wilson} (${record.hits}/${record.settled}) tx ${w.hash}`);
@@ -300,6 +310,123 @@ export class CallwiseAgent {
     const hash = await this.marketMutex.run(() => escrow.withdrawMarketFees(this.marketSigner));
     this.books.trackFee("evm", hash, "gas");
     log(`withdrew ${Number(fees) / 1e8} HBAR of listing fees (${hash})`);
+  }
+
+  // ---------------------------------------------------------------- outside sellers
+
+  /** The ENS label of a registered outside seller (by EVM address), or undefined. */
+  outsideLabel(evm: string): string | undefined {
+    const e = evm.toLowerCase();
+    return Object.values(this.store.state.outsideSellers ?? {}).find((o) => o.status === "done" && o.evm === e)?.label;
+  }
+  /** The ENS label the market writes stats to for this call's seller (house name or registered outside label). */
+  statsLabel(r: CallRec): string | undefined {
+    return r.sellerName ?? this.outsideLabel(r.seller);
+  }
+
+  /**
+   * `POST /calls/:id/seal`: an outside seller hands the market its (up, salt). Verified against the on-chain call
+   * (signer == seller, commit matches) and stored like a house salt: private, persisted, never served. Idempotent.
+   */
+  async seal(callId: string, body: unknown): Promise<Rejection | { callId: string; sealed: true; already: boolean; buyable: boolean; problem: string | null }> {
+    const escrow = this.escrow();
+    if (!escrow) return { status: 503, error: "contract not deployed yet" };
+    if (!/^\d{1,9}$/.test(callId)) return { status: 400, error: "bad call id" };
+    const b = parseSealBody(body);
+    if (isRejection(b)) return b;
+    if (BigInt(callId) >= (await escrow.callCount())) return { status: 404, error: "unknown call" };
+    const cc = await escrow.getCall(BigInt(callId));
+    const bad = verifySeal(callId, b, cc);
+    if (bad) return bad;
+    if (cc.outcome !== "open") return { status: 409, error: `call is settled (${cc.outcome})` };
+    if (!this.store.state.calls[callId]) await this.adopt(cc); // posted moments ago: don't wait for the next sync
+    const rec = this.store.state.calls[callId];
+    const already = rec.salt !== undefined && rec.up !== undefined;
+    if (!already) {
+      this.store.update((st) => Object.assign(st.calls[callId], { up: b.up, salt: b.salt, sealed: true, sealedAt: now() }));
+      log(`call #${callId} sealed by outside seller ${cc.seller}`);
+    }
+    const problem = rec.sellerName ? null : termsProblem(rec);
+    const t = now();
+    return { callId, sealed: true, already, buyable: !problem && t < rec.buyDeadline && rec.buyers.length < rec.maxBuyers, problem };
+  }
+
+  private registering = false;
+
+  /**
+   * `POST /sellers/register`: create `<label>.<root>` for an outside seller with the root owner key (pitch roles to
+   * the seller's EVM address, stats roles to the market key, initial description, listed in `callwise.sellers`),
+   * then write its first stats + x402 endpoint with the market key. One registration at a time.
+   * Resolves when ENS is done; `progress` lets the API answer early (202) while it keeps running.
+   */
+  async registerOutside(body: unknown): Promise<Rejection | { started: Promise<OutsideSeller>; label: string }> {
+    if (this.registering) return { status: 429, error: "another registration is in progress; retry in a minute" };
+    const escrow = this.escrow();
+    if (!escrow) return { status: 503, error: "contract not deployed yet" };
+    const ens = await ensModule();
+    if (!ens) return { status: 503, error: "ENS is not configured on this market" };
+    if (!process.env.SEPOLIA_OWNER_KEY) return { status: 503, error: "this market has no ENS owner key; registration is disabled" };
+    const outside = () => Object.values(this.store.state.outsideSellers ?? {}).filter((o) => o.status !== "failed");
+    this.registering = true;
+    let v: Awaited<ReturnType<typeof validateRegister>>;
+    try {
+      v = await validateRegister(body, {
+        checkLabel: (l) => ens.checkSellerLabel(l) ?? ((SELLER_NAMES as readonly string[]).includes(l) ? `label "${l}" is reserved` : null),
+        labelTaken: (l) => ens.sellerLabelTaken(l),
+        posted: async (evm) => (await escrow.sellerStats(evm)).posted,
+        labelOfEvm: (evm) => outside().find((o) => o.evm === evm)?.label ?? null,
+        evmOfLabel: (l) => outside().find((o) => o.label === l)?.evm ?? this.store.state.outsideSellers?.[l]?.evm ?? null,
+      });
+    } catch (e) {
+      this.registering = false;
+      throw e;
+    }
+    if (isRejection(v)) {
+      this.registering = false;
+      return v;
+    }
+    const reg = v;
+    if (this.store.state.outsideSellers?.[reg.label]?.status === "done") {
+      this.registering = false;
+      return { label: reg.label, started: Promise.resolve(this.store.state.outsideSellers[reg.label]) };
+    }
+    this.store.update((st) => {
+      st.outsideSellers ??= {};
+      const prev = st.outsideSellers[reg.label];
+      st.outsideSellers[reg.label] = { label: reg.label, evm: reg.evm, name: prev?.name ?? reg.label, description: reg.description, status: "pending", at: now(), txs: prev?.txs ?? {} };
+    });
+    const started = (async () => {
+      try {
+        const r = await ens.registerSeller({
+          label: reg.label,
+          sellerAddr: reg.evm,
+          description: reg.description,
+          url: reg.url,
+          onTx: (step, hash) => this.store.update((st) => (st.outsideSellers[reg.label].txs[step] = hash)),
+        });
+        const account = await mirror<any>(`/accounts/${reg.evm}`).then((a) => (a?.account as string | undefined) ?? undefined).catch(() => undefined);
+        this.store.update((st) => Object.assign(st.outsideSellers[reg.label], { name: r.name, status: "done", account, error: undefined }));
+        invalidateEnsCache();
+        log(`outside seller registered: ${r.name} -> ${reg.evm} (${Object.keys(r.txs).length} Sepolia txs)`);
+        // First stats + the buy endpoint with the market key; later settlements keep them current. Calls this seller
+        // settled before registering are covered by this write, so they don't each trigger another one.
+        const x402 = publicX402() ?? undefined;
+        const w = await this.writeStats(reg.label, reg.evm, undefined, { payTo: account ? `hedera:testnet:${account}` : undefined, x402 });
+        this.store.update((st) => {
+          if (w) st.outsideSellers[reg.label].statsTx = w.hash;
+          for (const c of Object.values(st.calls)) if (c.seller === reg.evm && c.settled && w) c.statsWritten = true;
+        });
+        return this.store.state.outsideSellers[reg.label];
+      } catch (e) {
+        const error = (e as Error).message.slice(0, 200);
+        log(`outside seller ${reg.label} registration failed: ${error}`);
+        this.store.update((st) => Object.assign(st.outsideSellers[reg.label], { status: "failed", error }));
+        return this.store.state.outsideSellers[reg.label];
+      } finally {
+        this.registering = false;
+      }
+    })();
+    return { label: reg.label, started };
   }
 
   buyDeps(): BuyDeps {
@@ -335,10 +462,11 @@ export class CallwiseAgent {
       await step("sync", () => this.sync());
       await step("autopost", () => this.autopost());
       if (this.escrow()) {
-        const mine = (r: CallRec) => !r.settled || !r.hcs.settle || (r.sellerName && !r.statsWritten);
+        const mine = (r: CallRec) => !r.settled || !r.hcs.settle || (this.statsLabel(r) && !r.statsWritten);
         for (const r of Object.values(this.store.state.calls)) {
           if (!mine(r)) continue;
-          if (!r.sellerName && !r.buyers.length && now() < r.revealDeadline) continue; // outside call we have no stake in
+          // outside call we have no stake in (a registered outside seller's calls are followed for its ENS stats)
+          if (!r.sellerName && !r.buyers.length && !this.outsideLabel(r.seller) && now() < r.revealDeadline) continue;
           await step(`settle #${r.id}`, () => this.settleOne(r));
         }
       }

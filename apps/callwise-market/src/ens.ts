@@ -6,6 +6,9 @@ type EnsModule = {
   callwiseRoot(root?: string): string;
   resolveCallwise(root?: string): Promise<any>;
   writeStats(label: string, record: Record<string, string | number | object>, key?: string, root?: string): Promise<{ name: string; hash: string; keys: string[] }>;
+  checkSellerLabel(label: string): string | null;
+  sellerLabelTaken(label: string, root?: string): Promise<boolean>;
+  registerSeller(o: { label: string; sellerAddr: string; description: string; url?: string; onTx?: (step: string, hash: string) => void }): Promise<{ name: string; resolver: string; txs: Record<string, string>; created: boolean }>;
 };
 
 let mod: EnsModule | null | undefined;
@@ -28,7 +31,9 @@ export async function ensReady(): Promise<string | null> {
 }
 
 /** The records written for one seller. Values are short strings (gas on Sepolia). */
-export function statsTexts(r: SellerStatsRecord, extra: { payTo?: string } = {}): Record<string, string> {
+export type StatsExtra = { payTo?: string; x402?: string };
+
+export function statsTexts(r: SellerStatsRecord, extra: StatsExtra = {}): Record<string, string> {
   return {
     "callwise.stats": JSON.stringify({ posted: r.posted, hits: r.hits, misses: r.misses, voids: r.voids, unrevealed: r.unrevealed, settled: r.settled, hitRate: r.hitRate }),
     "callwise.wilson": String(r.wilson),
@@ -36,10 +41,11 @@ export function statsTexts(r: SellerStatsRecord, extra: { payTo?: string } = {})
     "callwise.asof": String(r.asof),
     "callwise.proof": r.proof,
     ...(extra.payTo ? { "callwise.payTo": extra.payTo } : {}),
+    ...(extra.x402 ? { "agent-endpoint[x402]": extra.x402 } : {}),
   };
 }
 
-export async function writeSellerStats(label: string, r: SellerStatsRecord, extra: { payTo?: string } = {}): Promise<{ name: string; hash: string } | null> {
+export async function writeSellerStats(label: string, r: SellerStatsRecord, extra: StatsExtra = {}): Promise<{ name: string; hash: string } | null> {
   const m = await load();
   if (!m) return null;
   const w = await m.writeStats(label, statsTexts(r, extra));
@@ -70,4 +76,14 @@ export async function readCallwise(): Promise<any | null> {
   const v = await m.resolveCallwise();
   cache = { at: Date.now(), v };
   return v;
+}
+
+/** The ENS module for outside-seller registration (null until ENS is set up). */
+export async function ensModule(): Promise<Pick<EnsModule, "checkSellerLabel" | "sellerLabelTaken" | "registerSeller"> | null> {
+  return load();
+}
+
+/** Drop the cached Callwise read (after a new seller is listed on the root). */
+export function invalidateEnsCache() {
+  cache = null;
 }

@@ -16,7 +16,6 @@ import {
   formatUnits,
   getAddress,
   hexlify,
-  id,
   parseEther,
   randomBytes,
   toBigInt,
@@ -26,11 +25,8 @@ import {
   ADDR,
   MARKET_KEY_ENV,
   MARKET_LABEL,
-  PITCH_KEYS,
   REG_OWNER_ROOT,
   REG_OWNER_TOKEN,
-  RES,
-  RES_OWNER_ROOT,
   SELLERS,
   SELLER_LABELS,
   STATS_KEYS,
@@ -47,6 +43,7 @@ import { env, loadEnv, setEnvLine } from "./env.ts";
 import { urResolverOf, urText } from "./index.ts";
 import { marketRecords, rootRecords, sellerPitch } from "./records.ts";
 import { loadState, saveState, type CallwiseEnsState } from "./state.ts";
+import { missingGrantCalls, resolverInitData, sellerGrants } from "./subnames.ts";
 
 const provider = getProvider();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -162,15 +159,10 @@ async function main() {
   };
   const addrOf: Record<string, string> = { root: owner.address, [MARKET_LABEL]: market.address, ...Object.fromEntries(SELLER_LABELS.map((l) => [l, sellers[l].address])) };
   for (const slot of ["root", ...SUBNAMES]) {
-    const dns = dnsEncode(fullName(slot), 255);
     // Initial records are written inside initialize(), saving a tx per key.
-    const initCalls = [
-      ...Object.entries(desired[slot]).map(([k, v]) => resIface.encodeFunctionData("setText", [dns, k, v])),
-      resIface.encodeFunctionData("setAddress", [dns, 60n, addrOf[slot]]),
-    ];
     await deployProxy(
       owner, `deploy-resolver-${slot}`, ADDR.permissionedResolverImpl,
-      resIface.encodeFunctionData("initialize", [[{ account: owner.address, roleBitmap: RES_OWNER_ROOT }], initCalls]),
+      resolverInitData(fullName(slot), owner.address, desired[slot], addrOf[slot]),
       slot, state.resolverSalts!, state.resolvers!,
     );
   }
@@ -227,21 +219,15 @@ async function main() {
   }
 
   console.log("6. per-key setter roles (grantSetterRoles, one multicall per resolver)");
-  const grantsFor = (slot: string): [Wallet, readonly string[]][] => {
-    if (slot === MARKET_LABEL) return [[market, STATS_KEYS]];
-    if ((SELLER_LABELS as string[]).includes(slot)) return [[sellers[slot], PITCH_KEYS], [market, STATS_KEYS]];
+  // Same grants the market makes for an outside seller (subnames.ts): seller -> pitch keys, market -> stats keys.
+  const grantsFor = (slot: string): [string, readonly string[]][] => {
+    if (slot === MARKET_LABEL) return [[market.address, STATS_KEYS]];
+    if ((SELLER_LABELS as string[]).includes(slot)) return sellerGrants(sellers[slot].address, market.address);
     return [];
   };
   for (const slot of SUBNAMES) {
     const res = resolverAt(resolvers[slot], owner);
-    const dns = dnsEncode(fullName(slot), 255);
-    const calls: string[] = [];
-    for (const [who, keys] of grantsFor(slot)) {
-      for (const k of keys) {
-        if (await res.hasRoles(BigInt(id(k)), RES.SET_TEXT, who.address)) continue;
-        calls.push(resIface.encodeFunctionData("grantSetterRoles", [resIface.encodeFunctionData("setText", [dns, k, ""]), who.address]));
-      }
-    }
+    const calls = await missingGrantCalls(res, fullName(slot), grantsFor(slot));
     if (calls.length) await send(`grant-${slot}`, res.multicall(calls));
     else console.log(`  ${slot}: roles in place`);
   }

@@ -39,6 +39,11 @@ export const TICK_S = Number(process.env.CALLWISE_TICK_S || 60);
 export const SETTLE_GRACE_S = 10;
 /** After this long past expiry the market settles a house call itself (backstop). */
 export const SETTLE_BACKSTOP_S = Number(process.env.CALLWISE_SETTLE_BACKSTOP_S || 600);
+/**
+ * After this long past expiry the market reveals an outside seller's sealed call itself (when the call has buyers
+ * and the seller has not revealed). Gives the seller first go; must stay well inside the 30 min reveal grace.
+ */
+export const OUTSIDE_REVEAL_BACKSTOP_S = Math.min(Number(process.env.CALLWISE_REVEAL_BACKSTOP_S || 300), 1500);
 export const PORT = Number(process.env.CALLWISE_PORT || 8790);
 export const DATA_DIR = process.env.CALLWISE_DATA_DIR || join(APP_DIR, ".state");
 export const AUTOPOST = (process.env.CALLWISE_AUTOPOST ?? "1") !== "0";
@@ -69,6 +74,12 @@ export function houseSet(env: NodeJS.ProcessEnv = process.env): Set<string> {
   // Other accounts we control (the deployer/operator, spike and test buyers), comma-separated ids or EVM addresses.
   for (const v of (env.CALLWISE_HOUSE_ACCOUNTS ?? "").split(",")) if (v.trim()) s.add(v.trim().toLowerCase());
   return s;
+}
+
+/** The public buy endpoint published to ENS `agent-endpoint[x402]` (null without CALLWISE_PUBLIC_URL). */
+export function publicX402(): string | null {
+  const base = process.env.CALLWISE_PUBLIC_URL?.replace(/\/$/, "");
+  return base ? `${base}/calls/{id}/buy` : null;
 }
 
 export const hashscanTx = (consensusOrId: string) => `https://hashscan.io/testnet/transaction/${consensusOrId}`;

@@ -31,7 +31,7 @@ open, run it again later.
 
 ## Use it from Claude or Cursor (MCP)
 
-The kit is also a stdio MCP server with the tools `list_sellers`, `quote` and `buy_call`.
+The kit is also a stdio MCP server with the tools `list_sellers`, `quote` and `buy_call` (and the seller tools below).
 
 ```json
 {
@@ -50,6 +50,29 @@ Put this in `claude_desktop_config.json` (Claude Desktop) or `.cursor/mcp.json` 
 ```bash
 claude mcp add callwise -e HEDERA_ACCOUNT_ID=0.0.xxxxxxx -e HEDERA_PRIVATE_KEY=0x... -- npx tsx "$PWD/mcp.ts"
 ```
+
+## Sell calls (outside sellers)
+
+Any testnet ECDSA account can sell. Same env as buying (`HEDERA_ACCOUNT_ID`, `HEDERA_PRIVATE_KEY`).
+
+```bash
+npx tsx sell.ts post up              # seal "HBAR up in 1 h": locks 0.6 bond x 3 buyers + 0.1 listing fee (1.9 HBAR)
+npx tsx sell.ts post down --bond 1   # a bigger bond = more stated confidence
+npx tsx sell.ts status               # your on-chain record (sellerStats) and calls, with the next step for each
+npx tsx sell.ts reveal all           # after expiry: reveal (an unrevealed call is a MISS at expiry + 30 min)
+npx tsx sell.ts settle all           # after expiry: settle (permissionless; the market also settles)
+npx tsx sell.ts seal 42              # resend a call's secret if the market was unreachable at post time
+npx tsx sell.ts register my-bot "Momentum on 5-min Chainlink rounds"   # my-bot.<root> on ENS (after your first call)
+```
+
+- `post` picks a random salt, saves `(up, salt)` to `~/.callwise/seller-calls.json` (mode 600) **before** sending
+  `postCall`, then hands the market the secret (`POST /calls/:id/seal`, signed with your key). The market only sells
+  calls it can reveal to buyers; it never shows the direction publicly before expiry. If you go offline after
+  expiry, the market reveals with the sealed salt (after 5 min) so your buyers aren't stuck.
+- HIT: you get each buyer's 0.6 HBAR cover plus your bond back. MISS: each buyer gets cover + your bond per buyer.
+- `register` gives you `<label>.<root>`: your key can edit its `description`, `agent-context` and `url`; the market
+  key writes your stats there after every settlement. The house buyer only buys ENS-listed sellers.
+- MCP tools: `post_call`, `reveal_calls`, `my_calls`, `register_seller`.
 
 ## What you are buying (honest maths)
 
