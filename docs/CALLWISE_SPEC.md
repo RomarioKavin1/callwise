@@ -122,9 +122,9 @@ errors: BadValue, NotMarket, UnknownCall, BuyWindowClosed, Full, DuplicateBuyer,
 | Endpoint | Behaviour |
 |---|---|
 | `GET /health` | |
-| `GET /stats` | Market P&L: revenue, costs, net, outside payer count, house payer count |
+| `GET /stats` | Market P&L: revenue, costs, net, outside payer count, house payer count. Ledger totals are the same object as `/ledger` `totals`. `paymentRefundsHbar` (x402 payments returned) and `voidFeesReturnedHbar` are negative revenue, marked `countedAs: "negative-revenue"` in `byWhat`. `callsSettled` counts VOID calls (`callsHit + callsMiss + callsVoid`); `hitRate` is `callsHit / callsDecided`. `sellerPayoutsHbar` / `buyerPayoutsHbar` are escrow payouts on HIT / MISS calls |
 | `GET /sellers` | Read live from ENS plus `sellerStats` on-chain |
-| `GET /calls?status=open\|settled` | Each call has `startPrice` and `startRound` (**null** until the first Chainlink round after posting; null for good on a VOID with no round or an unrevealed MISS), `contractVersion` (`v1`\|`v2`) and `contractId`. v1 calls (ids below 1000) are history and are not buyable |
+| `GET /calls?status=open\|closed\|expired\|settled\|buyable\|unsettled` | The filter is exact: an item's `status` equals the filter (`buyable`: `buyable: true`; `unsettled`: not settled). No filter returns all; an unknown one is a 400. Each call has `startPrice` and `startRound` (**null** until the first Chainlink round after posting; null for good on a VOID with no round or an unrevealed MISS), `contractVersion` (`v1`\|`v2`) and `contractId`. v1 calls (ids below 1000) are history and are not buyable |
 | `GET /settlements` | |
 | `GET /ledger` | |
 | `GET /calls/:id/buy` | **x402**, 1 HBAR to `CW_MARKET_ID`. 409 before any 402 if the market doesn't hold the call's secret |
