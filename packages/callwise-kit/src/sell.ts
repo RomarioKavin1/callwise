@@ -7,6 +7,7 @@
 // Units: contract args are tinybar (1e8 per HBAR); the JSON-RPC tx `value` is weibar (1e18 per HBAR).
 import { commitOf } from "./chain.ts";
 import { loadAccount } from "./wallet.ts";
+import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -35,8 +36,9 @@ export const tinybarToHbar = (t: bigint) => Number(t) / 1e8;
 
 /** The exact text signed (EIP-191) to seal a call with the market. */
 export const sealMessage = (callId: string, up: boolean, salt: string) => `callwise seal ${callId} ${up ? "up" : "down"} ${salt}`;
-/** The exact text signed (EIP-191) to register `<label>.<root>`. */
-export const registerMessage = (label: string, evm: string) => `callwise register ${label} ${evm}`;
+/** The exact text signed (EIP-191) to register `<label>.<root>`; binds the pitch: sha256 hex of `description|url` ("" if no url). */
+export const registerMessage = (label: string, evm: string, description: string, url?: string) =>
+  `callwise register ${label} ${evm} ${createHash("sha256").update(`${description}|${url ?? ""}`, "utf8").digest("hex")}`;
 
 // ---------------------------------------------------------------- key loading (one place)
 
@@ -79,7 +81,7 @@ export type SellerCall = {
 };
 type SellerFile = { v: 1; calls: SellerCall[] };
 
-export const sellerFile = () => process.env.CALLWISE_SELLER_FILE || join(homedir(), ".callwise", "seller-calls.json");
+export const sellerFile = () => process.env.CALLWISE_SELLER_FILE || join(process.env.HOME || homedir(), ".callwise", "seller-calls.json");
 
 export function loadCalls(path = sellerFile()): SellerCall[] {
   if (!existsSync(path)) return [];
@@ -538,7 +540,7 @@ export type RegisterResult = { label: string; name: string | null; status: strin
  */
 export async function registerSeller(ctx: SellCtx, label: string, description: string, url?: string, pollMs = 5000, timeoutMs = 240_000): Promise<RegisterResult> {
   const evm = getAddress(ctx.account.evm);
-  const signature = await ctx.signer.signMessage(registerMessage(label, evm));
+  const signature = await ctx.signer.signMessage(registerMessage(label, evm, description, url));
   const r = await postJson(ctx, "/sellers/register", { label, evm, description, ...(url ? { url } : {}), signature });
   if (r.status === 202) {
     ctx.log(`registration of ${label} is running on Sepolia; waiting...`);

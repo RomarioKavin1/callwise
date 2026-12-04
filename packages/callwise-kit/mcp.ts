@@ -1,7 +1,8 @@
 // Callwise kit as a stdio MCP server. Buyer: list_sellers, quote, buy_call, verify_call, wallet_status.
 // Seller: post_call, reveal_calls, my_calls, register_seller.
 // stdout is the MCP channel: everything else goes to stderr. Keys (env or ~/.callwise/wallet.json) are never echoed.
-// buy_call respects the CALLWISE_MAX_SPEND cap (HBAR per rolling 24 h), so an agent cannot drain the wallet.
+// buy_call and post_call respect the CALLWISE_MAX_SPEND cap (HBAR per rolling 24 h), so an agent cannot drain the
+// wallet. The cap comes from the env by design: whoever configures the MCP client sets it.
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
@@ -134,7 +135,7 @@ server.registerTool(
   "post_call",
   {
     description:
-      "Sell a Callwise call: post a sealed HBAR/USD up-or-down call on the CallEscrow contract from HEDERA_ACCOUNT_ID, locking bond x 3 buyer slots + a 0.1 HBAR listing fee (about 1.9 HBAR at the default bond), then hand the market the secret so buyers can buy it. HIT: you earn each buyer's 0.6 HBAR cover. MISS: each buyer gets cover + your bond per buyer. The secret is saved to ~/.callwise/seller-calls.json first. Spends real testnet HBAR.",
+      "Sell a Callwise call: post a sealed HBAR/USD up-or-down call on the CallEscrow contract from HEDERA_ACCOUNT_ID, locking bond x 3 buyer slots + a 0.1 HBAR listing fee (about 1.9 HBAR at the default bond; counts against CALLWISE_MAX_SPEND), then hand the market the secret so buyers can buy it. HIT: you earn each buyer's 0.6 HBAR cover. MISS: each buyer gets cover + your bond per buyer. The secret is saved to ~/.callwise/seller-calls.json first. Spends real testnet HBAR.",
     inputSchema: {
       direction: z.enum(["up", "down"]).describe("Your call: HBAR/USD higher (up) or lower (down) than now at expiry (1 h)"),
       bond: z.number().min(0.6).max(10).optional().describe("Bond per buyer in HBAR (default 0.6, the minimum); a bigger bond means you lose more when wrong"),
@@ -143,7 +144,9 @@ server.registerTool(
   async ({ direction, bond }) => {
     try {
       const ctx = await sell.sellContext((s) => console.error(s));
-      return text(await sell.postCall(ctx, direction === "up", bond ?? "0.6"));
+      // bond x 3 + listing fee count against CALLWISE_MAX_SPEND, like a buy.
+      const r = await K.postCallCapped(ctx, direction === "up", bond ?? "0.6");
+      return text({ ...r, spend: { last24hHbar: K.spentLast24h().hbar, capHbar: K.spendCap() } });
     } catch (e) {
       return fail(e);
     }
@@ -190,7 +193,7 @@ server.registerTool(
   "register_seller",
   {
     description:
-      "Get your own ENS name <label>.<callwise root> so buyers discover you (needs at least one posted call). The market creates it; your EVM address can then edit its description, agent-context and url, and the market writes your stats.",
+      "Get your own ENS name <label>.<callwise root> so buyers discover you (needs at least one of your calls settled with a buyer in it). The market creates it; your EVM address can then edit its description, agent-context and url, and the market writes your stats.",
     inputSchema: {
       label: z.string().regex(/^[a-z0-9][a-z0-9-]{1,18}[a-z0-9]$/).describe("3-20 chars of a-z, 0-9 and '-'"),
       description: z.string().min(1).max(280).describe("Your one-line pitch (ENS `description`)"),

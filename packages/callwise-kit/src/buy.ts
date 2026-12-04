@@ -1,6 +1,7 @@
 // Pay for one call over x402 (HBAR on hedera:testnet via the Blocky402 facilitator) and return what was bought.
-// Before signing anything it checks the 402 terms: HBAR only, amount <= the kit's cap, payTo == the market's
-// `callwise.payTo` from ENS when ENS has it.
+// The terms are enforced on the payment requirements actually being signed (a policy plus a before-signing hook on
+// the x402 client), not only on an earlier 402: HBAR on hedera:testnet, amount <= the kit's cap and <= the quote,
+// payTo == the quote's and == the market's `callwise.payTo` from ENS when ENS has it.
 import { decodePaymentRequiredHeader, decodePaymentResponseHeader } from "@x402/core/http";
 import { ExactHederaScheme } from "@x402/hedera/exact/client";
 import { PrivateKey, createClientHederaSigner } from "@x402/hedera";
@@ -50,6 +51,42 @@ export function checkTerms(t: PaymentTerms, m: Market, cap = KIT.maxPriceTinybar
   return null;
 }
 
+type Requirement = { payTo?: unknown; amount?: unknown; maxAmountRequired?: unknown; asset?: unknown; network?: unknown };
+
+/** What is wrong with a payment requirement about to be signed (null when it is acceptable). */
+export function requirementProblem(req: Requirement, m: Market, quoted: Pick<PaymentTerms, "payTo" | "amountTinybar">, cap = KIT.maxPriceTinybar): string | null {
+  let amountTinybar: bigint;
+  try {
+    amountTinybar = BigInt(String(req.amount ?? req.maxAmountRequired ?? "0"));
+  } catch {
+    return `amount ${String(req.amount)} is not an integer`;
+  }
+  const t: PaymentTerms = { payTo: String(req.payTo), amountTinybar, asset: String(req.asset), network: String(req.network) };
+  const bad = checkTerms(t, m, cap);
+  if (bad) return bad;
+  if (t.payTo !== quoted.payTo) return `payTo ${t.payTo} is not the quoted ${quoted.payTo}`;
+  if (t.amountTinybar > quoted.amountTinybar) return `amount ${t.amountTinybar} is over the quoted ${quoted.amountTinybar}`;
+  return null;
+}
+
+type GuardableClient = Pick<x402Client, "registerPolicy" | "onBeforePaymentCreation" | "onAfterPaymentCreation">;
+
+/**
+ * Enforce the terms on what is actually signed: a policy drops non-conforming requirements, and a before-signing
+ * hook aborts if the selected one still fails (defence in depth). `onSigned` fires once a payment is signed.
+ */
+export function guardClient<C extends GuardableClient>(client: C, m: Market, quoted: Pick<PaymentTerms, "payTo" | "amountTinybar">, opts: { cap?: bigint; onSigned?: (amountTinybar: bigint) => void } = {}): C {
+  client.registerPolicy((_v, reqs) => reqs.filter((r) => requirementProblem(r as Requirement, m, quoted, opts.cap) === null));
+  client.onBeforePaymentCreation(async ({ selectedRequirements }) => {
+    const bad = requirementProblem(selectedRequirements as Requirement, m, quoted, opts.cap);
+    return bad ? { abort: true as const, reason: `refusing to pay: ${bad}` } : undefined;
+  });
+  client.onAfterPaymentCreation(async ({ selectedRequirements }) => {
+    opts.onSigned?.(BigInt(String((selectedRequirements as Requirement).amount ?? "0")));
+  });
+  return client;
+}
+
 export type BuyResult = {
   callId: string;
   direction: "up" | "down";
@@ -81,27 +118,35 @@ export type BuyResult = {
 export class BuyError extends Error {
   paid: boolean;
   paymentTx?: string;
-  constructor(message: string, paid: boolean, paymentTx?: string) {
+  /** The market's refund tx, when it says it refunded (prove it on the mirror node before trusting it). */
+  refundTx?: string;
+  constructor(message: string, paid: boolean, paymentTx?: string, refundTx?: string) {
     super(message);
     this.paid = paid;
     this.paymentTx = paymentTx;
+    this.refundTx = refundTx;
   }
 }
 
 const mirrorId = (tx: string) => (tx.includes("@") ? tx.replace("@", "-").replace(/\.(\d+)$/, "-$1") : tx);
 
 /** Pay 1 HBAR over x402 for `callId` and return the revealed-to-you call. */
-export async function buyCall(m: Market, callId: string, creds: Creds, log: (s: string) => void = () => {}): Promise<BuyResult> {
+export async function buyCall(m: Market, callId: string, creds: Creds, log: (s: string) => void = () => {}, opts: { onSigned?: (amountTinybar: bigint) => void } = {}): Promise<BuyResult> {
   const t = await paymentTerms(m, callId);
   const bad = checkTerms(t, m);
   if (bad) throw new Error(`refusing to pay: ${bad}`);
   log(`paying ${Number(t.amountTinybar) / 1e8} HBAR to ${t.payTo} for call #${callId} (${m.source === "ens" ? "endpoint from ENS" : "endpoint from CALLWISE_API"})`);
 
   const signer = createClientHederaSigner(creds.accountId, parseKey(creds.privateKey), { network: KIT.network });
-  const client = x402Client.fromConfig({
-    schemes: [{ network: KIT.network, client: new ExactHederaScheme(signer) }],
-    spendControls: { allowedAssets: [{ network: KIT.network, asset: "0.0.0", maxAmountPerPayment: t.amountTinybar.toString() }] },
-  } as never);
+  const client = guardClient(
+    x402Client.fromConfig({
+      schemes: [{ network: KIT.network, client: new ExactHederaScheme(signer) }],
+      spendControls: { allowedAssets: [{ network: KIT.network, asset: "0.0.0", maxAmountPerPayment: t.amountTinybar.toString() }] },
+    } as never),
+    m,
+    t,
+    { onSigned: opts.onSigned },
+  );
   const paidFetch = wrapFetchWithPayment(fetch, client);
   const res = await paidFetch(`${m.api}/calls/${callId}/buy`, { signal: AbortSignal.timeout(180_000) });
   const text = await res.text();
@@ -115,7 +160,7 @@ export async function buyCall(m: Market, callId: string, creds: Creds, log: (s: 
   }
   if (!res.ok) {
     const extra = body.refundTx ? ` (refund tx ${body.refundTx})` : "";
-    throw new BuyError(`buy failed, HTTP ${res.status}: ${body.error ?? text.slice(0, 200)}${extra}`, Boolean(settle?.transaction ?? body.paymentTx) && !body.refundTx, body.paymentTx ?? settle?.transaction);
+    throw new BuyError(`buy failed, HTTP ${res.status}: ${body.error ?? text.slice(0, 200)}${extra}`, Boolean(settle?.transaction ?? body.paymentTx) && !body.refundTx, body.paymentTx ?? settle?.transaction, body.refundTx ?? undefined);
   }
   const paymentTx = String(body.paymentTx ?? settle?.transaction ?? "");
   return {
@@ -166,4 +211,15 @@ export async function paymentLink(txId: string, timeoutMs = 90_000): Promise<str
     await new Promise((r) => setTimeout(r, 5000));
   }
   return null;
+}
+
+/**
+ * Is `refundTx` a successful transfer that credited `account` at least `tinybar`, per the mirror node? Only a
+ * refund proven this way releases a spend-cap reservation.
+ */
+export async function refundProven(refundTx: string, account: string, tinybar: bigint, fetchFn: typeof fetch = fetch): Promise<boolean> {
+  const r = await fetchFn(`${KIT.mirror}/transactions/${mirrorId(refundTx)}`, { signal: AbortSignal.timeout(15_000) });
+  if (!r.ok) return false;
+  const j = (await r.json()) as { transactions?: Array<{ result?: string; transfers?: Array<{ account: string; amount: number }> }> };
+  return (j.transactions ?? []).some((t) => t.result === "SUCCESS" && (t.transfers ?? []).some((x) => x.account === account && BigInt(x.amount) >= tinybar));
 }

@@ -8,7 +8,8 @@ import { existsSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
 import { AbiCoder, Wallet, hexlify, keccak256, randomBytes, verifyMessage } from "ethers";
 import { commitOf } from "../src/chain.ts";
-import { hbarToTinybar, loadCalls, loadSellerAccount, postCall, revealCalls, sealCall, sealMessage, sellerFile, type ChainCall, type SellCtx, type SellerEscrow } from "../src/sell.ts";
+import { createHash } from "node:crypto";
+import { hbarToTinybar, loadCalls, loadSellerAccount, postCall, registerMessage, registerSeller, revealCalls, sealCall, sealMessage, sellerFile, type ChainCall, type SellCtx, type SellerEscrow } from "../src/sell.ts";
 
 const key = hexlify(randomBytes(32));
 const wallet = new Wallet(key);
@@ -171,9 +172,42 @@ describe("units, commit and key", () => {
     delete process.env.CALLWISE_SELLER_FILE;
     const home = process.env.HOME;
     process.env.HOME = "/tmp/fakehome";
-    expect(sellerFile()).toBe("/tmp/fakehome/.callwise/seller-calls.json");
-    process.env.HOME = home;
-    if (prev !== undefined) process.env.CALLWISE_SELLER_FILE = prev;
+    try {
+      expect(sellerFile()).toBe("/tmp/fakehome/.callwise/seller-calls.json");
+    } finally {
+      // restore even when the expectation fails, so later tests never inherit a fake (or real) HOME
+      if (home === undefined) delete process.env.HOME;
+      else process.env.HOME = home;
+      if (prev !== undefined) process.env.CALLWISE_SELLER_FILE = prev;
+    }
+  });
+});
+
+describe("register signs the pitch", () => {
+  it("signs `callwise register <label> <evm> <sha256(description|url)>` and sends the same strings", async () => {
+    const sent: any[] = [];
+    const f = (async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/sellers/register")) {
+        sent.push(JSON.parse(String(init?.body)));
+        return new Response(JSON.stringify({ label: "alpha-1", name: "alpha-1.root.eth", status: "done", txs: {} }), { status: 200 });
+      }
+      return new Response("{}", { status: 404 });
+    }) as unknown as typeof fetch;
+    const { e } = fakeEscrow();
+    await registerSeller(ctx(e, f), "alpha-1", "trend follower", "https://me.example");
+    const b = sent[0];
+    const h = createHash("sha256").update("trend follower|https://me.example").digest("hex");
+    expect(registerMessage("alpha-1", b.evm, b.description, b.url)).toBe(`callwise register alpha-1 ${b.evm} ${h}`);
+    expect(verifyMessage(`callwise register alpha-1 ${b.evm} ${h}`, b.signature)).toBe(wallet.address);
+    // no url: hashed as "" and not sent
+    expect(registerMessage("a", "0x1", "d")).toBe(`callwise register a 0x1 ${createHash("sha256").update("d|").digest("hex")}`);
+  });
+  it("uses the same message format as the market (source check; importing the market would load its .env)", () => {
+    const market = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "apps", "callwise-market", "src", "outside.ts");
+    if (!existsSync(market)) return; // kit installed outside the monorepo
+    const src = readFileSync(market, "utf8");
+    expect(src).toContain("`callwise register ${label} ${evm} ${pitchHash(description, url)}`");
+    expect(src).toContain('createHash("sha256").update(`${description}|${url ?? ""}`, "utf8").digest("hex")');
   });
 });
 
