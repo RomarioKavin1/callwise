@@ -1,20 +1,22 @@
-// /pitch: ten slides, a headline and a visual each. Live numbers come from the market API the same way the
+// /pitch: twelve slides, a headline and a visual each. Live numbers come from the market API the same way the
 // home page reads them (labelled demo data if the API is down).
 import type { Metadata } from "next";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { Ext, SourceTag } from "@/components/bits";
 import { Cmd } from "@/components/Builders";
 import { Deco } from "@/components/Deco";
 import { FlowLink, StepStrip } from "@/components/flows/StepStrip";
 import { Pixel } from "@/components/Pixel";
 import { Deck } from "@/components/pitch/Deck";
+import { Earn } from "@/components/pitch/Earn";
+import { EnsTree } from "@/components/flows/EnsTree";
 import { TopBar } from "@/components/TopBar";
 import { getBoard } from "@/lib/api";
 import { GITHUB, ensProfile } from "@/lib/config";
 import { content } from "@/lib/content";
 import { ENS_ROOT } from "@/lib/ens";
-import { ROOT_FALLBACK, definition, links, pitch as p } from "@/lib/explain";
+import { ROOT_FALLBACK, definition, pitch as p } from "@/lib/explain";
 import type { Stats } from "@/lib/types";
 
 export const metadata: Metadata = { title: p.meta.title, description: p.meta.description };
@@ -170,7 +172,60 @@ export default async function Pitch() {
           <p className="slide-cap">{p.fresh.foot}</p>
         </Slide>
 
-        <Slide n={6} h={p.live.h}>
+        <Slide n={6} h={p.ways.h}>
+          <ol className="fx fx--ways" aria-label={p.ways.h}>
+            {[p.ways.buy, p.ways.sell, p.ways.name].map((w, i) => (
+              <Fragment key={w.k}>
+              {i === 2 && <FlowLink />}
+              <li className="fx-node">
+                <span className="fx-top">
+                  <span className="fx-n">{pad(i + 1)}</span>
+                  <span className="chip chip--void">{w.tag}</span>
+                </span>
+                <strong className="fx-word">{w.k}</strong>
+                <span className="fx-hint">{w.v}</span>
+              </li>
+              </Fragment>
+            ))}
+          </ol>
+        </Slide>
+
+        <Slide n={7} h={p.earn.h}>
+          <Earn />
+        </Slide>
+
+        <Slide n={8} h={p.ens.h}>
+          <div className="ens-slide">
+            <EnsTree root={root} />
+          <ul className="rails rails--ens">
+            {p.ens.items.map((r) => (
+              <li key={r.k} className="tile rail">
+                <span className="fx-icon">
+                  <Pixel name={r.icon} />
+                </span>
+                <strong className="fx-word">{r.k}</strong>
+                <p>{r.v}</p>
+              </li>
+            ))}
+          </ul>
+          </div>
+        </Slide>
+
+        <Slide n={9} h={p.hedera.h}>
+          <ul className="rails rails--hedera">
+            {p.hedera.items.map((r) => (
+              <li key={r.k} className="tile rail">
+                <span className="fx-icon">
+                  <Pixel name={r.icon} />
+                </span>
+                <strong className="fx-word">{r.k}</strong>
+                <p>{r.v}</p>
+              </li>
+            ))}
+          </ul>
+        </Slide>
+
+        <Slide n={10} h={p.live.h}>
           {board.stats.source === "demo" && (
             <div className="title-row slide-src">
               <SourceTag source="demo" />
@@ -193,68 +248,27 @@ export default async function Pitch() {
           </ul>
         </Slide>
 
-        <Slide n={7} h={p.agent.h}>
-          <div className="agent">
-            <ul className="agent-points">
-              {p.agent.points.map((x) => (
-                <li key={x}>
-                  <span className="versus-tick" aria-hidden="true">
-                    <Pixel name="check" />
-                  </span>
-                  {x}
-                </li>
-              ))}
-            </ul>
-            <ol className="plug-cmds agent-cmds">
-              {p.agent.cmds.map((c, i) => (
-                <li key={c}>
-                  <span className="micro">
-                    {pad(i + 1)} · {p.agent.notes[i]}
-                  </span>
-                  <Cmd text={c} />
-                </li>
-              ))}
-              <li>
-                <span className="micro">{p.agent.mcpLabel}</span>
-                <Cmd text={p.agent.mcp} />
-              </li>
-            </ol>
+        <Slide n={11} h={p.agent.h}>
+          <div className="agent agent--two">
+            {(["buy", "sell"] as const).map((side) => (
+              <ol key={side} className="plug-cmds agent-cmds">
+                <li className="micro agent-side">{side === "buy" ? p.agent.buyLabel : p.agent.sellLabel}</li>
+                {p.agent[side].map((x) => (
+                  <li key={x.c}>
+                    <span className="micro">{x.n}</span>
+                    <Cmd text={x.c} />
+                  </li>
+                ))}
+              </ol>
+            ))}
+          </div>
+          <div className="agent-mcp">
+            <span className="micro">{p.agent.mcpLabel}</span>
+            <Cmd text={p.agent.mcp} />
           </div>
         </Slide>
 
-        <Slide n={8} h={p.rails.h}>
-          <ul className="rails">
-            {p.rails.items.map((r) => (
-              <li key={r.k} className="tile rail">
-                <span className="fx-icon">
-                  <Pixel name={r.icon} />
-                </span>
-                <strong className="fx-word">{r.k}</strong>
-                <p>{r.v}</p>
-              </li>
-            ))}
-          </ul>
-        </Slide>
-
-        <Slide n={9} h={p.status.h}>
-          <ul className="rails status">
-            {p.status.cols.map((c) => (
-              <li key={c.k} className="tile rail">
-                <span className={`chip chip--${c.tone}`}>{c.k}</span>
-                <ul>
-                  {c.items.map((x) => (
-                    <li key={x}>{x}</li>
-                  ))}
-                </ul>
-              </li>
-            ))}
-          </ul>
-          <p className="slide-cap">
-            <Ext href={links.swap1004}>{p.status.swap}</Ext>
-          </p>
-        </Slide>
-
-        <Slide n={10} className="slide--ask" h={p.ask.h}>
+        <Slide n={12} className="slide--ask" h={p.ask.h}>
           <a href={ensProfile(root)} target="_blank" rel="noreferrer noopener" className="ask-name">
             {root}
           </a>

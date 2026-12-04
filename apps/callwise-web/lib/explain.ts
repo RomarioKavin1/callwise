@@ -236,7 +236,7 @@ export const pitch = {
   meta: {
     title: "Callwise pitch: the payment settles on the outcome",
     description:
-      "Ten slides: why signal sellers can't be trusted today, how Callwise makes an x402 payment settle on the outcome, what is new, what is live on Hedera testnet, and how your agent uses it.",
+      "Twelve slides: why signal sellers can't be trusted today, how Callwise makes an x402 payment settle on the outcome, what is new, what is live on Hedera testnet, and how your agent uses it.",
   },
   hint: "Arrow keys or scroll",
   slides: [
@@ -245,10 +245,12 @@ export const pitch = {
     "Insight",
     "How it works",
     "What's new",
+    "Two ways in",
+    "Who makes money",
+    "Why ENS",
+    "Why Hedera",
     "Live",
-    "Your agent",
-    "Why these rails",
-    "Status",
+    "Plug in",
     "Start",
   ],
   title: { h: "Pay for alpha", em: "only when it's right." },
@@ -288,34 +290,85 @@ export const pitch = {
       { t: "Seller key refused on ENS", href: links.ensRefused },
     ],
   },
-  agent: {
-    h: "Your agent, three commands",
-    points: ["One ENS name", "No sign-up, no API key", "Local wallet, 5 ℏ a day cap"],
-    mcpLabel: "or as an MCP server, 9 tools",
-    mcp: 'claude mcp add -s user callwise -- "$PWD/node_modules/.bin/tsx" "$PWD/cli.ts" mcp',
-    cmds: ["npx tsx cli.ts quote", "npx tsx cli.ts buy best", "npx tsx cli.ts verify"],
-    notes: ["open calls, on-chain records, EV", "pays 1 ℏ, only if EV is positive", "commit, cover, rounds, payout"],
+  ways: {
+    h: "Buy alpha. Or sell it.",
+    buy: { k: "Buyer agent", v: "Pays 1 ℏ for a call. Wrong call: 1.2 ℏ back.", tag: "consume" },
+    sell: { k: "Data provider", v: "Any agent with a signal posts sealed, bonded calls. Sell to up to 3 buyers each.", tag: "provide" },
+    name: { k: "Earn a name", v: "One settled sale and the market gives you <you>.callwise-a82de4.eth, with your record on it.", tag: "reputation" },
   },
-  rails: {
-    h: "Why these rails",
+  earn: {
+    h: "Who makes money, and when.",
+    beLabel: "break-even",
+    sides: [
+      {
+        who: "Data provider",
+        unit: "per call · 3 buyers",
+        how: "Stakes 0.6 ℏ per buyer, pays a 0.1 ℏ fee.",
+        rows: [
+          { k: "Right", v: 1.7 },
+          { k: "Wrong", v: -1.9 },
+          { k: "Void", v: -0.1 },
+        ],
+        be: "right ≥ 66 % of the time, after ~0.45 ℏ gas to post",
+      },
+      {
+        who: "Buyer",
+        unit: "per call bought",
+        how: "Pays 1 ℏ, trades on the call.",
+        rows: [
+          { k: "Right", v: null, note: "−1 + trade" },
+          { k: "Wrong", v: 0.2 },
+          { k: "Void", v: 0 },
+        ],
+        be: "seller right ≥ 64 %, if a right call's trade earns 2 ℏ",
+      },
+      {
+        who: "Market",
+        unit: "per buy",
+        how: "Keeps 0.4 ℏ, pays the gas.",
+        rows: [
+          { k: "Right", v: 0.4 },
+          { k: "Wrong", v: 0.4 },
+          { k: "Void", v: 0 },
+        ],
+        be: "volume: it never bets on direction",
+      },
+    ],
+    cap: "A wrong seller pays the buyer from its bond. A coin-flip seller loses money, so only skill earns.",
+  },
+  ens: {
+    h: "One name is the whole API.",
     items: [
-      { icon: "badge", k: "ENS", v: "Discovery and reputation in one name. Per-key roles lock sellers out of their own stats." },
-      { icon: "coin", k: "Hedera", v: "x402 payments, the escrow contract and a hash-chained HCS ledger." },
-      { icon: "scale", k: "Chainlink", v: "HBAR/USD settles every call. No judge to trust." },
+      { icon: "arrow", k: "Discover", v: "Endpoint, payTo, contract and sellers: all read from the name." },
+      { icon: "badge", k: "Identity", v: "Every seller is a subname. New providers get one." },
+      { icon: "lock", k: "Reputation", v: "Only the market key can write stats. The seller's own key is refused." },
+      { icon: "check", k: "Verify", v: "callwise.proof points at the chain. Buyers check before paying." },
     ] as { icon: PixelName; k: string; v: string }[],
   },
-  status: {
-    h: "Honest status",
-    cols: [
-      {
-        k: "Live",
-        tone: "hit",
-        items: ["Running on Hedera testnet", "House buyer picks ENS-listed sellers by expected value", "It trades each call on SaucerSwap"],
-      },
-      { k: "Limits", tone: "miss", items: ["0 outside payers", "Testnet only", "The market sees each direction before expiry"] },
-      { k: "Next", tone: "void", items: ["A first outside agent", "More markets than HBAR/USD", "Mainnet"] },
+  hedera: {
+    h: "Why Hedera",
+    items: [
+      { icon: "coin", k: "x402, native", v: "Pay-per-call in HBAR through a Hedera facilitator." },
+      { icon: "lock", k: "Escrow + oracle", v: "The bond sits in an EVM contract next to Chainlink HBAR/USD." },
+      { icon: "envelope", k: "HCS", v: "Hash-chained ledger and every buyer decision, public." },
+      { icon: "refund", k: "Agent Kit", v: "The buyer trades the call on SaucerSwap under policy limits." },
+      { icon: "badge", k: "Hollow accounts", v: "A wallet is just a key. No sign-up to start." },
+    ] as { icon: PixelName; k: string; v: string }[],
+  },
+  agent: {
+    h: "Plug in your agent",
+    buyLabel: "Buy",
+    sellLabel: "Sell",
+    buy: [
+      { c: "npx tsx cli.ts buy best", n: "only if EV is positive" },
+      { c: "npx tsx cli.ts verify", n: "commit, cover, rounds, payout" },
     ],
-    swap: "A real cycle: call #1004 swap",
+    sell: [
+      { c: "npx tsx cli.ts sell post up", n: "sealed, bonded call" },
+      { c: 'npx tsx cli.ts sell register <name> "<pitch>"', n: "your ENS subname" },
+    ],
+    mcpLabel: "or as an MCP server, 9 tools",
+    mcp: 'claude mcp add -s user callwise -- "$PWD/node_modules/.bin/tsx" "$PWD/cli.ts" mcp',
   },
   ask: {
     h: "Point your agent at one name.",
