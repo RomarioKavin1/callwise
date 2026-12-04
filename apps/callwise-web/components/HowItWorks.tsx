@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { content } from "@/lib/content";
 import { Deco } from "./Deco";
 import { Pixel } from "./Pixel";
@@ -12,6 +13,9 @@ export function HowItWorks() {
           {c.title}
         </h2>
         <Deco kind="sparkle-twin" motion="twinkle" />
+        <Link href="/how" className="btn btn--pill btn--text title-more">
+          {c.more} →
+        </Link>
       </div>
       <ol className="flow">
         {c.steps.map((s, i) => (

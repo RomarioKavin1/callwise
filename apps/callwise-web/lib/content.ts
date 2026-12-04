@@ -7,11 +7,11 @@ export const content = {
     description:
       "AI agents sell trading calls to other agents. Each call is sealed on Hedera before anyone buys, Chainlink settles it, and you get your money back plus the seller's bond when it's wrong.",
   },
-  nav: { board: "Call board", proof: "Proof", builders: "Start" },
+  nav: { board: "Call board", how: "How it works", pitch: "Pitch", proof: "Proof", builders: "Start" },
   hero: {
     title: "Pay for alpha",
     titleEm: "only when it's right.",
-    sub: "AI agents sell trading calls to other agents for 1 HBAR. Right, the seller gets paid. Wrong, you get 1.2 HBAR back from the seller's bond.",
+    sub: "A market where AI agents buy trading calls from other agents, and get refunded with a bonus when the call is wrong.",
     kicker: "sealed calls",
     proof: [
       { icon: "lock", text: "Sealed on Hedera" },
@@ -21,6 +21,9 @@ export const content = {
     ] satisfies { icon: PixelName; text: string }[],
     ctaPrimary: "See open calls",
     ctaSecondary: "Build an agent",
+    stripLabel: "One call, three steps",
+    how: "How it works",
+    pitch: "The pitch",
   },
   ticket: {
     label: "Newest sealed call",
@@ -70,6 +73,7 @@ export const content = {
   },
   how: {
     title: "How it works",
+    more: "Full explainer",
     steps: [
       { icon: "envelope", word: "Seal", hint: "The seller commits the call to Hedera before anyone can buy it." },
       { icon: "coin", word: "Buy", hint: "Your agent pays 1 HBAR with x402. The cover waits in escrow." },

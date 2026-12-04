@@ -1,10 +1,13 @@
 // The hero, as a dark bento (after the "Dark Y2K madness" direction): a grainy light-leak tile with the logo
 // pill, a dark liquid-chrome scene holding the newest live sealed call (its direction blurred until the reveal),
-// and a wide tile with the line, a wireframe globe and the two ways in.
+// a wide tile with the line, a one-sentence definition, a wireframe globe and the two ways in, and a strip tile
+// that draws the product in three steps (seal → buy → settle) with links to the explainer and the pitch.
+import Link from "next/link";
 import { content } from "@/lib/content";
 import type { Call } from "@/lib/types";
 import { hbar } from "./bits";
 import { Deco } from "./Deco";
+import { StepStrip } from "./flows/StepStrip";
 import LiquidChrome from "./reactbits/LiquidChrome";
 import { Countdown } from "./time";
 
@@ -95,6 +98,21 @@ export function Hero({ call }: { call: Call | null }) {
             </svg>
           </a>
         </div>
+      </div>
+
+      <div className="tile tile--strip">
+        <div className="strip-head">
+          <span className="micro">{h.stripLabel}</span>
+          <span className="strip-links">
+            <Link href="/how" className="btn btn--pill btn--text">
+              {h.how} →
+            </Link>
+            <Link href="/pitch" className="btn btn--pill btn--text">
+              {h.pitch} →
+            </Link>
+          </span>
+        </div>
+        <StepStrip count={3} label={h.stripLabel} />
       </div>
     </section>
   );

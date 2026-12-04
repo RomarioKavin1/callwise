@@ -1,21 +1,54 @@
+import Link from "next/link";
 import { ensProfile } from "@/lib/config";
 import { content } from "@/lib/content";
 import type { Source } from "@/lib/types";
 import { SourceTag } from "./bits";
 
-// A floating row of dark glass pills: logo, sections, the ENS root as a "search" pill, live state.
-export function TopBar({ source, root }: { source: Source; root: string }) {
+type Page = "home" | "how" | "pitch";
+
+// A floating row of dark glass pills: logo, sections and pages, the ENS root as a "search" pill, live state.
+// On the home page the section links are in-page anchors; elsewhere they lead back to it.
+export function TopBar({ source, root, page = "home", over }: { source?: Source; root: string; page?: Page; over?: boolean }) {
+  const at = (id: string) => (page === "home" ? `#${id}` : `/#${id}`);
+  const n = content.nav;
   return (
-    <header className="topbar">
-      <a href="#top" className="pill pill--logo wordmark" aria-label="Callwise, back to top">
-        callwise
-      </a>
-      <nav className="pill pill--nav" aria-label="Sections">
-        <a href="#board">{content.nav.board}</a>
+    <header className={`topbar${over ? " topbar--over" : ""}`}>
+      {page === "home" ? (
+        <a href="#top" className="pill pill--logo wordmark" aria-label="Callwise, back to top">
+          callwise
+        </a>
+      ) : (
+        <Link href="/" className="pill pill--logo wordmark" aria-label="Callwise, home">
+          callwise
+        </Link>
+      )}
+      <nav className="pill pill--nav" aria-label="Sections and pages">
+        <a href={at("board")} className="nav-sec">
+          {n.board}
+        </a>
+        <span aria-hidden="true" className="nav-sec">
+          ✦
+        </span>
+        <Link href="/how" aria-current={page === "how" ? "page" : undefined}>
+          {n.how.split(" ")[0]}
+          <span className="nav-long"> {n.how.split(" ").slice(1).join(" ")}</span>
+        </Link>
         <span aria-hidden="true">✦</span>
-        <a href="#proof">{content.nav.proof}</a>
-        <span aria-hidden="true">✦</span>
-        <a href="#builders">{content.nav.builders}</a>
+        <Link href="/pitch" aria-current={page === "pitch" ? "page" : undefined}>
+          {n.pitch}
+        </Link>
+        <span aria-hidden="true" className="nav-sec">
+          ✦
+        </span>
+        <a href={at("proof")} className="nav-sec">
+          {n.proof}
+        </a>
+        <span aria-hidden="true" className="nav-sec">
+          ✦
+        </span>
+        <a href={at("builders")} className="nav-sec">
+          {n.builders}
+        </a>
       </nav>
       {root && (
         <a href={ensProfile(root)} target="_blank" rel="noreferrer noopener" className="pill pill--search">
@@ -26,7 +59,7 @@ export function TopBar({ source, root }: { source: Source; root: string }) {
           {root}
         </a>
       )}
-      <SourceTag source={source} />
+      {source && <SourceTag source={source} />}
     </header>
   );
 }
