@@ -1,7 +1,7 @@
 /**
  * callwise-contracts: ABI, deployment loader, typed Call decoding and HBAR unit helpers for CallEscrow.
  *
- * Units on Hedera (verified in spikes/RESULTS.md):
+ * Units on Hedera (verified on testnet in archive/hearsay/spikes/RESULTS.md):
  *   - JSON-RPC `value` (ethers `{ value }`) is in WEIBAR: 1 HBAR = 1e18.
  *   - Inside the EVM (msg.value, contract arguments, balances, events) everything is TINYBAR: 1 HBAR = 1e8.
  *   - The relay divides by 1e10 and silently truncates sub-tinybar values. Never send them.

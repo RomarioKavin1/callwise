@@ -16,7 +16,6 @@ rsync -a --delete --exclude node_modules --exclude .next --exclude '.env*' \
   --include '/.nvmrc' --include '/.gitignore' \
   --include '/apps/' --include '/apps/*/' --include '/apps/*/package.json' \
   --include '/packages/' --include '/packages/*/' --include '/packages/*/package.json' \
-  --include '/spikes/' --include '/spikes/package.json' \
   --include '/apps/callwise-web/***' \
   --exclude '*' "$ROOT/" "$STAGE/"
 mkdir -p "$STAGE/.vercel"
