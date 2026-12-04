@@ -254,7 +254,9 @@ export function startApi(agent: CallwiseAgent, port = PORT): Server {
         ens: root ? `${name}.${root}` : name,
         account: a.id,
         evm: a.evm,
-        strategy: name === "momo" ? `momentum over the last ${process.env.CALLWISE_ROUNDS || 6} Chainlink rounds` : `mean reversion vs the ${process.env.CALLWISE_ROUNDS || 6}-round mean`,
+        house: true,
+        // House sellers are open rules on public data (anyone can recompute them); they keep the market live.
+        strategy: name === "momo" ? `House demo seller. Open rule: momentum over the last ${process.env.CALLWISE_ROUNDS || 6} Chainlink rounds` : `House demo seller. Open rule: mean reversion vs the ${process.env.CALLWISE_ROUNDS || 6}-round mean`,
         onchain: rec,
         ensRecords: e ? { wilson: e.wilson, stats: e.stats, confidence: e.confidence, asof: e.asof, proof: e.proof, description: e.description } : null,
         hitRate: rec?.hitRate ?? 0,
