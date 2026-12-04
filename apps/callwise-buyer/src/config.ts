@@ -23,7 +23,7 @@ export const TESTNET = {
 const num = (k: string, d: number) => (process.env[k] !== undefined && process.env[k] !== "" ? Number(process.env[k]) : d);
 
 export const CFG = {
-  everyMin: num("CALLWISE_BUYER_EVERY_MIN", 15),
+  everyMin: num("CALLWISE_BUYER_EVERY_MIN", 5), // must be shorter than the 15 min buy window
   /** Assumed HBAR value of acting on a correct call (see README: an assumption, not data). */
   // Value (HBAR) of acting on a right call. Assumption: a ~300 HBAR book x ~0.5 % average 1 h move = ~1.5 HBAR.
   // The live testnet swap is capped at 2 HBAR, so the trade is a proxy for that book, not the book itself.
