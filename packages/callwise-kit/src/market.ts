@@ -44,6 +44,8 @@ export type ApiCall = {
   /** Hedera accounts that already bought this call (a buyer can hold each call once). */
   buyerAccounts?: string[];
   maxBuyers: number;
+  /** The market holds the call's secret and can sell it now (false: e.g. an outside seller has not sealed it). */
+  buyable?: boolean;
   demo?: boolean;
 };
 
@@ -118,7 +120,7 @@ export type Quote = {
 /** Rank buyable calls by EV (needs ≥ 30 s left in the buy window and a free slot). */
 export function rankCalls(calls: ApiCall[], sellers: Pick<SellerView, "label" | "hits" | "misses">[], tradeEdge: number, now = Math.floor(Date.now() / 1000), self?: string): Quote[] {
   return calls
-    .filter((c) => c.status === "open" && c.buyers < c.maxBuyers && c.buyDeadline - now >= 30)
+    .filter((c) => c.status === "open" && c.buyable !== false && c.buyers < c.maxBuyers && c.buyDeadline - now >= 30)
     .filter((c) => !self || !(c.buyerAccounts ?? []).includes(self))
     .map((c) => {
       const s = sellers.find((x) => x.label === c.seller);
