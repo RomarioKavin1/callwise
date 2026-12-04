@@ -114,7 +114,7 @@ export function CallBoard({ sellers, calls, now }: { sellers: Sourced<Seller[]>;
   const open = [...calls.data].sort((a, b) => a.expiry - b.expiry);
   return (
     <section className="board" id="board" aria-labelledby="board-title">
-      <Deco kind="star" id="board" className="board-star" />
+      <Deco kind="stars" motion="twinkle" className="board-star" />
       <div className="board-head">
         <h2 id="board-title" className="section-title">
           {c.title}

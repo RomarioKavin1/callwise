@@ -22,6 +22,7 @@ const f = content.footer;
 export default async function Home() {
   const [board, ens] = await Promise.all([getBoard(), readEns()]);
   const topic = TOPIC || board.topics?.calls || "";
+  const heroCall = [...board.calls.data].filter((c) => c.status === "open").sort((a, b) => b.expiry - a.expiry)[0] ?? null;
   const anyDemo = [board.sellers, board.calls, board.settlements, board.stats].some((s) => s.source === "demo");
   return (
     <>
@@ -37,7 +38,7 @@ export default async function Home() {
             </h1>
             <p className="hero-sub">{h.sub}</p>
             <div className="hero-ctas">
-              <a href="#board" className="btn btn--blue">
+              <a href="#board" className="btn btn--lime">
                 {h.ctaPrimary}
               </a>
               <a href="#builders" className="btn btn--chrome">
@@ -55,7 +56,7 @@ export default async function Home() {
               ))}
             </ul>
           </div>
-          <HeroArt />
+          <HeroArt call={heroCall} />
         </section>
 
         <CallBoard sellers={board.sellers} calls={board.calls} now={board.now} />
@@ -82,6 +83,12 @@ export default async function Home() {
           </nav>
         </div>
         <p className="foot-line">{f.line}</p>
+        <p className="foot-credit">
+          {f.credit}{" "}
+          <a href={f.creditUrl} target="_blank" rel="noreferrer noopener">
+            {f.creditName}
+          </a>
+        </p>
       </footer>
     </>
   );

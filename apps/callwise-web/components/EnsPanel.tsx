@@ -60,7 +60,7 @@ export function EnsPanel({ ens }: { ens: EnsRead }) {
         <h2 id="ens-title" className="section-title">
           {c.title}
         </h2>
-        <Deco kind="sparkles" id="ens" />
+        <Deco kind="globe" />
         <span className="ens-root">
           <Ext href={ensProfile(ens.root)}>{ens.root || "—"}</Ext>
         </span>

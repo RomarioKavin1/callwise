@@ -29,7 +29,7 @@ export function Proof() {
         <h2 id="proof-title" className="section-title">
           {c.title}
         </h2>
-        <Deco kind="star" id="proof" />
+        <Deco kind="target" />
       </div>
       <div className="proof-grid">
         <div className="proof-group">

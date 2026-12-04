@@ -39,7 +39,7 @@ export function Builders() {
           <h2 id="builders-title" className="section-title">
             {c.title}
           </h2>
-          <Deco kind="blob" id="builders" />
+          <Deco kind="atom" />
         </div>
         <p className="builders-sub">{c.sub}</p>
         <p className="builders-more">

@@ -33,7 +33,7 @@ export function Receipts({ settlements }: { settlements: Sourced<Settlement[]> }
         <h2 id="receipts-title" className="section-title">
           {c.title}
         </h2>
-        <Deco kind="ring" id="receipts" />
+        <Deco kind="comet" />
         <SourceTag source={settlements.source} />
       </div>
       {rows.length ? (

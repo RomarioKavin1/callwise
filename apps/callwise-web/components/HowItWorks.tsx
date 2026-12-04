@@ -11,7 +11,7 @@ export function HowItWorks() {
         <h2 id="how-title" className="section-title">
           {c.title}
         </h2>
-        <Deco kind="sparkles" id="how" />
+        <Deco kind="sparkle-twin" motion="twinkle" />
       </div>
       <ol className="flow">
         {c.steps.map((s, i) => (
