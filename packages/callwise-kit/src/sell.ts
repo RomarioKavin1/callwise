@@ -36,7 +36,7 @@ import { callwiseDir } from "./store.ts";
 /** The terms the market buys at (see apps/callwise-market config ECON): cover is fixed, the bond is a floor. */
 export const SELL_TERMS = { coverTinybar: 60_000_000n, minBondTinybar: 60_000_000n, maxBuyers: 3, horizonS: 3600, minHorizonS: 1800 } as const;
 /** HBAR of gas kept on top of bond x maxBuyers + listing fee when checking a seller's balance (a real post cost 0.454). */
-export const POST_GAS_HEADROOM_HBAR = 0.6;
+export const POST_GAS_HEADROOM_HBAR = 0.5;
 /** No kit tx is sent with a gas limit above this. */
 const GAS_CAP = 1_500_000n;
 /** `settle` needs head-room on top of the estimate: the contract checks 50k gas is left before each payout push. */
