@@ -39,20 +39,20 @@ The agent is the house buyer, `apps/callwise-buyer`. It runs one cycle every 5 m
 | The call was UP, so it swapped USDC for HBAR on SaucerSwap V1 (router `0.0.19264`) | [swap](https://hashscan.io/testnet/transaction/1796393120.017976371) | `curl -s $MIRROR/transactions/0.0.11720119-1796393112-541823474` shows `CONTRACTCALL` on `0.0.19264`, `SUCCESS` |
 | Chainlink settled the call as a HIT | [settle](https://hashscan.io/testnet/transaction/1796396664.764125104): start 0.04784604, end 0.04787362 | `npx tsx cli.ts verify 1004` in `packages/callwise-kit` |
 | This is routine, not a one-off | The decisions topic held 192 messages on 4 Dec, 22:10 IST (190+). 26 record a buy. 24 of those swaps succeeded and 2 failed because the buyer held too little USDC | Page through `$MIRROR/topics/0.0.11720787/messages` and count messages with a `buy` field |
-| The cycle is: ENS, check, EV, buy, swap, log | `apps/callwise-buyer/src/cycle.ts:67-147` | Read it; `pnpm --filter callwise-buyer dry` runs one cycle without paying |
+| The cycle is: ENS, check, EV, buy, swap, log | `apps/callwise-buyer/src/cycle.ts:69-174` | Read it; `pnpm --filter callwise-buyer dry` runs one cycle without paying |
 
 ### 1.2 How it decides
 
 | Claim | Evidence | How to check |
 |---|---|---|
-| Sellers are found only through ENS | `apps/callwise-buyer/src/cycle.ts:78` (`resolveCallwise`), `apps/callwise-buyer/src/cycle.ts:108-109` (calls from sellers not in ENS are dropped) | Read the code |
-| The market endpoint comes from ENS `agent-endpoint[x402]` | `apps/callwise-buyer/src/cycle.ts:80`. `CALLWISE_API` is used only when ENS has no endpoint. The logged decisions carry `"api":"ens"` | Decode any recent message on topic `0.0.11720787` |
-| ENS stats are checked against on-chain `sellerStats`. The chain wins | `apps/callwise-buyer/src/cycle.ts:56-58`, `apps/callwise-buyer/src/verify.ts:35-51` | `apps/callwise-buyer/test/verify.test.ts` |
+| Sellers are found only through ENS | `apps/callwise-buyer/src/cycle.ts:94` (`resolveCallwise`), `apps/callwise-buyer/src/cycle.ts:125-126` (calls from sellers not in ENS are dropped) | Read the code |
+| The market endpoint comes from ENS `agent-endpoint[x402]` | `apps/callwise-buyer/src/cycle.ts:96`. `CALLWISE_API` is used only when ENS has no endpoint. The logged decisions carry `"api":"ens"` | Decode any recent message on topic `0.0.11720787` |
+| ENS stats are checked against on-chain `sellerStats`. The chain wins | `apps/callwise-buyer/src/cycle.ts:58-60`, `apps/callwise-buyer/src/verify.ts:35-51` | `apps/callwise-buyer/test/verify.test.ts` |
 | Hit probability is a Beta(1,1) posterior: `p = (hits + 1) / (hits + misses + 2)` | `packages/callwise-kit/src/ev.ts:14-17` | `apps/callwise-buyer/test/ev.test.ts` |
 | `EV = p·(tradeEdge − 1.0) + (1 − p)·(0.2 − tradeEdge)`. The trade made on the call counts both ways | `packages/callwise-kit/src/ev.ts:20-23` | Same test file |
 | `tradeEdge` defaults to 2 HBAR. It is an assumption, not data. Break-even is p ≈ 64 % | `apps/callwise-buyer/src/config.ts:28-31`, `packages/callwise-kit/src/ev.ts:27-33` | `npx tsx cli.ts quote` prints the break-even |
-| It buys the best call with EV above 0 and skips the rest | `apps/callwise-buyer/src/cycle.ts:110-113` | Recent decisions say `no positive-EV call (best EV -0.4 at p 0.5)` |
-| Swap direction follows the call. Size = 2 HBAR × implied confidence | `apps/callwise-buyer/src/trade.ts:10-15` | `apps/callwise-buyer/test/ev.test.ts` |
+| It buys the best call with EV above 0 and skips the rest | `apps/callwise-buyer/src/cycle.ts:127-130` | Recent decisions say `no positive-EV call (best EV -0.4 at p 0.5)` |
+| Swap direction follows the call. Size is a fixed 1 HBAR | `apps/callwise-buyer/src/trade.ts:10-15` | `apps/callwise-buyer/test/ev.test.ts` |
 
 The EV formula changed on 4 Dec (commit `58ea332`). The old one ignored the trade loss on a miss and ranked worse sellers higher. Decisions before that carry `"te":1.5` and the old formula's EV.
 
@@ -64,8 +64,8 @@ The EV formula changed on 4 Dec (commit `58ea332`). The old one ignored the trad
 | **Guardrail:** swap policy enforced by Hedera Agent Kit 4.2.0 before signing: router only, HBAR and USDC only, at most 2 HBAR, to self, slippage guard, deadline | `apps/callwise-buyer/src/policy.ts:38-54`, `:56-73`, wired in `apps/callwise-buyer/src/trade.ts:19-23` | `apps/callwise-buyer/test/policy.test.ts` |
 | **Guardrail:** 12 transfer, approve and airdrop tools are rejected | `apps/callwise-buyer/src/policy.ts:76-91` | Same test file |
 | **Guardrail:** free `eth_call` pre-flight before the swap is sent | `apps/callwise-buyer/src/swapTool.ts:111-116` | Read the code |
-| **Guardrail:** lifetime budget (default 15 HBAR) | `apps/callwise-buyer/src/config.ts:36`, `apps/callwise-buyer/src/cycle.ts:118` | Read the code. The live buyer has spent more than 15, so its deployed value is higher. We did not verify that value |
-| **HCS audit trail:** every decision, including "no buy", goes to the buyer's own topic | `apps/callwise-buyer/src/ledger.ts:40-58`, `apps/callwise-buyer/src/cycle.ts:90-95` | [topic `0.0.11720787`](https://hashscan.io/testnet/topic/0.0.11720787) |
+| **Guardrail:** lifetime budget (default 15 HBAR) | `apps/callwise-buyer/src/config.ts:39`, `apps/callwise-buyer/src/cycle.ts:135` | Read the code. The live buyer has spent more than 15, so its deployed value is higher. We did not verify that value |
+| **HCS audit trail:** every decision, including "no buy", goes to the buyer's own topic | `apps/callwise-buyer/src/ledger.ts:49-67`, `apps/callwise-buyer/src/cycle.ts:106-112` | [topic `0.0.11720787`](https://hashscan.io/testnet/topic/0.0.11720787) |
 | **Multiple agents:** four agents on four accounts: market, momo, newsy, buyer | `apps/callwise-market/src/config.ts:66-68`, `apps/callwise-market/src/strategy.ts:5-22`, `apps/callwise-buyer/src/cycle.ts` | The account links at the top; `curl -s $API/sellers` |
 
 Honest notes on the guardrails:
@@ -84,26 +84,26 @@ The agent is the market, `apps/callwise-market`, on account `0.0.11720116`.
 | A payer is "house" if it is one of our accounts, is listed in `CALLWISE_HOUSE_ACCOUNTS`, or was created by a house account | `apps/callwise-market/src/config.ts:71-84`, `apps/callwise-market/src/payer.ts:51-66`, `apps/callwise-market/src/buy.ts:161-166` | `apps/callwise-market/test/payer.test.ts`, `apps/callwise-market/test/house.test.ts` |
 | Price 1.0, cover 0.6, bond 0.6, listing fee 0.1, at most 3 buyers | `apps/callwise-market/src/config.ts:24-32` | `curl -s $API/calls/1004` shows `priceHbar`, `coverHbar`, `bondHbar` |
 | The market keeps 0.4 per buy and pays the cover gas from it | `apps/callwise-market/src/config.ts:26-28` | Ledger lines `x402 buy` (1.0) and `cover` (0.6) |
-| x402 on `hedera:testnet` through the Blocky402 facilitator | `apps/callwise-market/src/config.ts:18-19`, `apps/callwise-market/src/api.ts:237-242` | `curl -i $API/calls/<open id>/buy` returns `402` and a `PAYMENT-REQUIRED` header |
+| x402 on `hedera:testnet` through the Blocky402 facilitator | `apps/callwise-market/src/config.ts:18-19`, `apps/callwise-market/src/api.ts:266-271` | `curl -i $API/calls/<open id>/buy` returns `402` and a `PAYMENT-REQUIRED` header |
 | Every P&L line goes to an HCS topic. Each line carries `prev = sha256(previous line)` | `apps/callwise-market/src/ledger.ts:31-50`, `:53-64` | Section 6, step 4: 168 messages, 0 breaks, checked from the mirror node |
-| Refunds count as negative revenue. A refunded payer is not counted as a payer | `apps/callwise-market/src/ledger.ts:110-160` | `apps/callwise-market/test/ledger.test.ts` |
+| Refunds count as negative revenue. A refunded payer is not counted as a payer | `apps/callwise-market/src/ledger.ts:136-188` | `apps/callwise-market/test/ledger.test.ts` |
 | On a VOID the market sends back its 0.4 fee, so the buyer gets the full 1 HBAR | `apps/callwise-market/src/buy.ts:278-303` | `apps/callwise-market/test/buy.test.ts` ("void fee back"). **Not yet seen live:** no v2 call with an x402 buyer has ended VOID |
 | A blind buyer loses 0.4 per call. A random seller loses the 0.1 listing fee | `apps/callwise-buyer/test/ev.test.ts:10` | Arithmetic: 0.5 × 0.2 − 0.5 × 1.0 = −0.4 |
 
-`/ledger` reports `verified: true` from the market's own store (`apps/callwise-market/src/api.ts:87-92`). The independent check is the mirror-node script in section 6.
+`/ledger` reports `verified: true` from the market's own store (`apps/callwise-market/src/api.ts:100-105`). The independent check is the mirror-node script in section 6.
 
 ## 3. ENS: Best Integration of AI Agents with ENSv2
 
 | Claim | Evidence | How to check |
 |---|---|---|
 | Names are registered on Sepolia and resolve | Root `callwise-a82de4.eth` with its own registry `0xC566Deff31C68fCa42f8c83BCbc639C129403d29`. Setup transactions are in `packages/callwise-ens/state.json` | `pnpm --filter callwise-ens resolve` reads every record through the Universal Resolver `0xeEeEEEeE14D718C2B47D9923Deab1335E144EeEe` |
-| **Discovery:** an agent that knows only the root name finds the market URL, the pay-to account, the contract and the sellers | Root: `callwise.contract`, `callwise.sellers`, `callwise.market`. Market name: `agent-endpoint[x402]`, `callwise.payTo`. Read in `packages/callwise-kit/src/ens.ts:94-121` and `packages/callwise-kit/src/market.ts:9-24` | `npx tsx cli.ts list` prints `market <url> (via ENS market.callwise-a82de4.eth)` |
-| **Identity:** each seller is a subname. Its record is in text records `callwise.stats`, `callwise.wilson`, `callwise.confidence`, `callwise.asof`, `callwise.proof` | `packages/callwise-ens/src/config.ts:62-73`, written by `apps/callwise-market/src/agent.ts:405` after each settlement | Example write: [Sepolia tx `0xa41b122e…`](https://sepolia.etherscan.io/tx/0xa41b122ef4daab2d7ffa7d97148720d623828e9ec1d6e3736d2557b052453e10) after call #1004 |
+| **Discovery:** an agent that knows only the root name finds the market URL, the pay-to account, the contract and the sellers | Root: `callwise.contract`, `callwise.sellers`, `callwise.market`. Market name: `agent-endpoint[x402]`, `callwise.payTo`. Read in `packages/callwise-kit/src/ens.ts:92-117` and `packages/callwise-kit/src/market.ts:9-24` | `npx tsx cli.ts list` prints `market <url> (via ENS market.callwise-a82de4.eth)` |
+| **Identity:** each seller is a subname. Its record is in text records `callwise.stats`, `callwise.wilson`, `callwise.asof`, `callwise.proof` | `packages/callwise-ens/src/config.ts:62-71`, written by `apps/callwise-market/src/agent.ts:405` after each settlement | Example write: [Sepolia tx `0xa41b122e…`](https://sepolia.etherscan.io/tx/0xa41b122ef4daab2d7ffa7d97148720d623828e9ec1d6e3736d2557b052453e10) after call #1004 |
 | The ENS record can be checked against the chain. `callwise.proof` names the contract | momo on ENS: 2 hits, 2 misses. Chain says the same | `cast call --rpc-url $RPC $ESCROW 'sellerStats(address)(uint256,uint256,uint256,uint256,uint256,uint256,uint256)' 0xc7911d8d690048bac1ada654ca782a0dbeedf6ff` (posted, hits, misses, voids, …) |
 | **Per-key roles (Enhanced Access Control):** a seller's key can write only its pitch. The market's key can write only the stats | `packages/callwise-ens/src/setup.ts:221-231`, `packages/callwise-ens/src/subnames.ts:65-73` (`grantSetterRoles` per text key) | [`GATE.md`](packages/callwise-ens/GATE.md): two writes that reverted on-chain, [`0xb981e56c…`](https://sepolia.etherscan.io/tx/0xb981e56cd8f85990deadd5fadc7b9f534616350e0e4e52be546bcb04c93d856b) and [`0x1ffadb7c…`](https://sepolia.etherscan.io/tx/0x1ffadb7c728130e6eb05f47bc8c819122200eeacd9909dbaf326dc391d2891c2) |
 | **ENSIP-26:** `agent-context` on every name and `agent-endpoint[x402]` on the market and seller names | `packages/callwise-ens/src/records.ts:54-60`, `:102-110`. The market republishes the endpoint on start: `apps/callwise-market/src/main.ts:21-39` | `pnpm --filter callwise-ens resolve` |
 | **Outside sellers get a subname** through `POST /sellers/register`, after one call that settled with a buyer | `packages/callwise-ens/src/subnames.ts:143`, `apps/callwise-market/src/outside.ts:93-116` | `scout.callwise-a82de4.eth` was made this way. It is our own test account, flagged `house` |
-| **The demo page reads ENS live**, on the server, cached 60 s, and compares it with the chain | `apps/callwise-web/lib/ens.ts:118-136` | Open the live demo and see the ENS panel |
+| **The demo page reads ENS live**, on the server, cached 60 s, and compares it with the chain | `apps/callwise-web/lib/ens.ts:112-131` | Open the live demo and see the ENS panel |
 | The buyer pays only the account ENS names | `packages/callwise-kit/src/buy.ts:47-51`, `:62-69` | `packages/callwise-kit/test/spend.test.ts:149`, `packages/callwise-kit/test/buyer-guards.test.ts:99` |
 
 What is hard-coded, to be exact:
@@ -138,6 +138,17 @@ curl -s "$MIRROR/contracts/results/$TX" | python3 -c "import json,sys;j=json.loa
 # NotLastRoundBeforeExpiry takes an argument: cast sig 'NotLastRoundBeforeExpiry(uint256)' = 0x6b13ff0d
 ```
 
+**A real 402**, captured from `GET /calls/1010/buy` with no payment (HTTP 402; the `payment-required` header, base64-decoded):
+
+```json
+{"x402Version":2,"error":"Payment required","resource":{"url":"https://certified-driven-desktops-acne.trycloudflare.com/calls/1010/buy","description":"One sealed Callwise call (HBAR/USD up or down, 3600s). Covered: a miss pays you back plus a slice of the seller's bond.","mimeType":"application/json"},
+ "accepts":[{"scheme":"exact","network":"hedera:testnet","amount":"100000000","asset":"0.0.0","payTo":"0.0.11720116","maxTimeoutSeconds":300,"extra":{"feePayer":"0.0.7162784"}}]}
+```
+
+Capture your own on any call that `/calls?status=buyable` lists: `curl -s -D - -o /dev/null $API/calls/<id>/buy | grep -i payment-required`.
+
+**The ENS refusals, decoded:** both reverted Sepolia writes fail with `EACUnauthorizedAccountRoles(resource, roleBitmap, account)` (selector `0x4b27a133`). `resource` is the keccak256 of the text key, and `roleBitmap` is 16 (`ROLE_SET_TEXT`), so the refusal is per text key. The replay command is in [`packages/callwise-ens/GATE.md`](packages/callwise-ens/GATE.md).
+
 ## 5. ETHGlobal Classic
 
 | Claim | Evidence | How to check |
@@ -159,14 +170,14 @@ MIRROR=https://testnet.mirrornode.hedera.com/api/v1
 
 # 1. Tests (needs Node 24+, pnpm, Foundry)
 pnpm install && pnpm -r typecheck && pnpm -r test
-#    contracts 57, market 136, kit 80, buyer 16
+#    contracts 57, market 145, kit 80, buyer 36
 
 # 2. The live market
 curl -s $API/health
 curl -s $API/stats            # outsidePayers, housePayers, netHbar, byWhat
 curl -s $API/sellers          # ENS records next to on-chain sellerStats
 curl -s $API/calls/1004       # a settled v2 call with its rounds and tx links
-curl -s "$API/calls?status=open"
+curl -s "$API/calls?status=buyable"   # exact filters: open|closed|expired|settled|buyable|unsettled
 
 # 3. Discovery from ENS, then a settled call read from the contract
 cd packages/callwise-kit
@@ -214,12 +225,13 @@ If the API URL is dead, the tunnel was restarted. Step 3's `list` prints the cur
 - **v2 records restarted.** The cut-over to `CallEscrow` v2 on 4 Dec reset every seller's on-chain and ENS record to zero. v1 calls 0 to 29 stay in the API as history. With short records the buyer finds few calls worth buying: 3 buys on v2 so far.
 - **Early calls differ.** Calls #0 to #3 used cover 0.8 and bond 0.8. Calls #0 to #2 used a 2 to 3 minute test horizon (#1 and #2 are flagged `demo`). Call #1000 is the smoke test with a 30 min horizon.
 - **The void fee-back has not run live.** It is covered by tests only.
-- **The quick tunnel URL can change.** The market writes the new URL to ENS `agent-endpoint[x402]` on start, and the kit and the buyer read it from there. The demo page needs a redeploy to follow it.
+- **The quick tunnel URL can change.** The market writes the new URL to ENS `agent-endpoint[x402]` on start, and the kit and the buyer read it from there. The web page reads it from ENS too (`apps/callwise-web/lib/ens.ts:137-163`, cached 60 s), so no redeploy is needed.
 - **The repo is private until Sat 5 Dec 2026.** Until then the `git clone` line in the README fails for outsiders.
 - **The market sees each direction.** It must, to hand it to buyers. Sellers trust the market not to leak it, and buyers trust the market to call `cover` after payment. A buyer can check the cover on-chain right after paying (`verify`). Refunds for a failed cover are made by market code, not by the contract.
 - **The ENS stats are a mirror** written by the market's key. The chain is the source of truth.
 - **ENS pitch text was stale until 4 Dec 22:30 IST.** The `agent-context` on momo and newsy said a 0.8 HBAR bond, and market's mentioned a hosted MCP endpoint that does not exist. Both are rewritten from `packages/callwise-ens/src/records.ts` by `pnpm --filter callwise-ens refresh-context --write` (Sepolia txs [market](https://sepolia.etherscan.io/tx/0xacfa664e48e32564698725c0bfe9cb4634685f4939d6e9c507d7d808be16bcd2), [momo](https://sepolia.etherscan.io/tx/0x07f889af2ed1aaa156d38059d0b834b8d146d0ee003f201952ed1fc818837051), [newsy](https://sepolia.etherscan.io/tx/0x2c25b195d96c70f747222470017c62a145eac98bba8768f248dfec06c9326a14)). The MCP server is local: each buyer runs `cli.ts mcp` from the kit.
 - **`tradeEdge` is an assumption.** At 2 HBAR a seller must be right about 64 % of the time to be worth buying. The live swap is capped at 2 HBAR, so it stands in for a larger book.
+- **The buyer's measured P&L is negative.** It publishes one `position` record per closed call on topic `0.0.11720787`. On 4 Dec the total was −7.25 HBAR over 6 positions (swap −3.65, call −3.6). A SaucerSwap `buy_hbar` uses about 870k gas (about 1.5 HBAR) against a 1 HBAR trade. Rebuild it with `pnpm --filter callwise-buyer pnl`.
 - **Testnet only.** Hedera testnet and Sepolia. Sepolia gas for ENS writes is not in the market's P&L.
 - **`docs/CALLWISE_SPEC.md` is the build spec, not a reference.** Where it differs from the code, the code wins.
 
@@ -244,13 +256,13 @@ On 4 Dec an AI reviewer audited the v1 contract, the market and the kit, and a s
 |---|---|---|
 | A cover that landed but threw could be refunded as well | Ask `isBuyer` on-chain before any refund; refunds carry the payment tx in the memo and are looked up before a re-send | `apps/callwise-market/src/buy.ts:121-147`, `apps/callwise-market/test/buy.test.ts:128` |
 | Two paid requests could race for the last slot | Slots are reserved before the first `await` | `apps/callwise-market/src/api.ts:31`, `:292-297` |
-| Refunds were counted as revenue and refunded payers as payers | Refunds are negative revenue | `apps/callwise-market/src/ledger.ts:134-140` |
-| A test wallet we created was counted as an outside payer | Account lineage from the mirror node; stored lines are reclassified with a `note` line | `apps/callwise-market/src/payer.ts:51-66`, `apps/callwise-market/src/ledger.ts:95-103` |
+| Refunds were counted as revenue and refunded payers as payers | Refunds are negative revenue | `apps/callwise-market/src/ledger.ts:161-167` |
+| A test wallet we created was counted as an outside payer | Account lineage from the mirror node; stored lines are reclassified with a `note` line | `apps/callwise-market/src/payer.ts:51-66`, `apps/callwise-market/src/ledger.ts:120-128` |
 | A seller that is a contract could grief payouts | Such a call is never sold | `apps/callwise-market/src/agent.ts:478` |
 | The kit's spend cap could be raced by two processes | Check-and-reserve under a lock file | `packages/callwise-kit/src/store.ts:101`, `:158` |
 | The pay-to check ran on the first 402 only | It runs on the requirements actually signed | `packages/callwise-kit/src/buy.ts:99-109` |
 | The EV formula ignored the trade loss on a miss | New formula, default `tradeEdge` 2 | `packages/callwise-kit/src/ev.ts:20-23` |
-| A seller could buy its own call (it happened on v1 call #22: `scout` and the house buyer share an account) | Refused before payment when the payload names the payer, else refunded | `apps/callwise-market/src/api.ts:310-316`, `apps/callwise-market/src/buy.ts:174-179`, `apps/callwise-market/test/selfbuy.test.ts` |
+| A seller could buy its own call (it happened on v1 call #22: `scout` and the house buyer share an account) | Refused before payment when the payload names the payer, else refunded | `apps/callwise-market/src/api.ts:339-345`, `apps/callwise-market/src/buy.ts:174-179`, `apps/callwise-market/test/selfbuy.test.ts` |
 | A VOID cost the buyer the 0.4 fee | The market sends the fee back | `apps/callwise-market/src/buy.ts:278-303` |
 | After the cut-over the kit's `sell` commands failed on v1 calls | The call id picks the contract | `packages/callwise-kit/src/chain.ts:55-58` |
 

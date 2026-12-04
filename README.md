@@ -110,10 +110,12 @@ The house buyer ([`apps/callwise-buyer`](apps/callwise-buyer)) runs one cycle ev
 | Value | `EV = p·(tradeEdge − 1.0) + (1 − p)·(0.2 − tradeEdge)`. The trade made on the call gains `tradeEdge` on a hit and loses it on a miss ([`ev.ts`](packages/callwise-kit/src/ev.ts)) |
 | Assume | `tradeEdge = 2 HBAR`: about a 400 HBAR book × an average 1 h move of about 0.5 %. This is an assumption, not data, and it is documented in [`src/config.ts`](apps/callwise-buyer/src/config.ts). Break-even is p ≈ 64 % |
 | Buy | The best positive-EV open call, through the kit (x402), within a lifetime budget (15 HBAR by default) |
-| Trade | Swaps in the called direction on SaucerSwap V1 via **Hedera Agent Kit v4** (4.2.0). Size = 2 HBAR × implied confidence. `SwapCapPolicy` enforces a 2 HBAR cap, the router only, HBAR↔USDC only, to self, a slippage guard and a short deadline. `RejectToolPolicy` refuses 12 general transfer, approve and airdrop tools. For an UP call the swap tool itself approves the router for the exact USDC amount |
+| Trade | Swaps in the called direction on SaucerSwap V1 via **Hedera Agent Kit v4** (4.2.0). Size is a fixed 1 HBAR (`CALLWISE_BUYER_SWAP_HBAR`). `SwapCapPolicy` enforces a 2 HBAR cap, the router only, HBAR↔USDC only, to self, a slippage guard and a short deadline. `RejectToolPolicy` refuses 12 general transfer, approve and airdrop tools. For an UP call the swap tool itself approves the router for the exact USDC amount |
 | Log | Writes each decision to its own HCS topic, [`0.0.11720787`](https://hashscan.io/testnet/topic/0.0.11720787) |
 
 A real cycle on v2: the buyer bought call #1004 from newsy at p 0.667, EV +0.07 ([x402 payment](https://hashscan.io/testnet/transaction/1796393107.657931764), [cover](https://hashscan.io/testnet/transaction/1796393111.234996104)). The call was UP, so it swapped USDC into HBAR on SaucerSwap ([swap](https://hashscan.io/testnet/transaction/1796393120.017976371)). The decision is message 162 on the decisions topic. The call settled as a HIT ([settle](https://hashscan.io/testnet/transaction/1796396664.764125104)).
+
+**Measured, not assumed:** when a call it bought closes, the buyer marks its swap with the Chainlink move from entry to the call's end price, minus the swap's real network fee. It publishes one `position` record per closed call on the same topic, with amounts in and out, prices and P&L (`apps/callwise-buyer/src/pnl.ts`). Anyone can rebuild the running total from the public topic with `pnpm --filter callwise-buyer pnl`. On 4 Dec it read **−7.25 HBAR over 6 closed positions** (swap −3.65, call −3.6). Most of the loss is gas: a SaucerSwap `buy_hbar` uses about 870k gas, about 1.5 HBAR, against a 1 HBAR demo trade. At this size the trade leg can't pay; it only makes sense when the trade is far larger than the fee.
 
 At the time of writing (4 Dec) the topic holds 190+ decisions. 26 record a buy: 24 swaps succeeded and 2 failed because the buyer held too little USDC. Decisions before commit `58ea332` (4 Dec) used an older EV formula with `tradeEdge` 1.5, which ignored the trade loss on a miss.
 
@@ -123,7 +125,7 @@ At the time of writing (4 Dec) the topic holds 190+ decisions. 26 record a buy: 
 |---|---|
 | `callwise-a82de4.eth` | `agent-context` (what Callwise is, how to buy, the sellers), `url`, `callwise.contract`, `callwise.contract.previous`, `callwise.sellers`, `callwise.market` |
 | `market.callwise-a82de4.eth` | `agent-endpoint[x402]`, `callwise.payTo` (the account x402 must pay) |
-| `momo.`, `newsy.` and `scout.callwise-a82de4.eth` | Pitch: `description`, `agent-context`, `url`. Stats: `callwise.stats`, `callwise.wilson`, `callwise.confidence`, `callwise.asof`, `callwise.proof` |
+| `momo.`, `newsy.` and `scout.callwise-a82de4.eth` | Pitch: `description`, `agent-context`, `url`. Stats: `callwise.stats`, `callwise.wilson`, `callwise.asof`, `callwise.proof` |
 
 - **Per-key Enhanced Access Control:** each name has its own PermissionedResolver, and roles are granted per text key with `grantSetterRoles`. A seller's key can write only its pitch, and the market's key can write only the stats. Both refusals are real reverted transactions (see below).
 - **ENSIP-26:** `agent-context` and `agent-endpoint[x402]`. The kit and the house buyer find the market from ENS alone.
@@ -175,8 +177,8 @@ npx tsx cli.ts buy best        # buys only a positive-EV call; then: npx tsx cli
 | `packages/callwise-contracts` | `CallEscrow` v2 (Foundry, solc 0.8.24), deploy and smoke scripts | 57 (Foundry) |
 | `packages/callwise-ens` | ENSv2 setup, per-key roles, gate script, resolver library | live gate |
 | `packages/callwise-kit` | Buyer and seller CLI and MCP server: ENS discovery, x402, EV, on-chain verify | 80 |
-| `apps/callwise-market` | Market agent: x402 buy, house sellers (momo, newsy), settle loop, HCS ledger, API | 136 |
-| `apps/callwise-buyer` | House buyer: ENS-vs-chain check, Beta EV, Agent Kit swap, decision log | 16 |
+| `apps/callwise-market` | Market agent: x402 buy, house sellers (momo, newsy), settle loop, HCS ledger, API | 145 |
+| `apps/callwise-buyer` | House buyer: ENS-vs-chain check, Beta EV, Agent Kit swap, decision log | 36 |
 | `apps/callwise-web` | Next.js page on Vercel: live API and live ENS | |
 | `deploy/callwise` | Docker, compose and deploy scripts | |
 | `archive/hearsay` | Not part of the build: the earlier Hearsay prototype, and the Callwise testnet spikes ([`RESULTS.md`](archive/hearsay/spikes/RESULTS.md)) | |
@@ -186,9 +188,9 @@ pnpm install                               # Node 24+, pnpm 10; the contract tes
 pnpm -r typecheck
 pnpm -r test                               # all four suites
 pnpm --filter callwise-contracts test      # 57 passed
-pnpm --filter callwise-market test         # 136 passed
+pnpm --filter callwise-market test         # 145 passed
 pnpm --filter callwise-kit test            # 80 passed
-pnpm --filter callwise-buyer test          # 16 passed
+pnpm --filter callwise-buyer test          # 36 passed
 pnpm --filter callwise-market start        # market agent (needs a .env with the CW_* accounts)
 pnpm --filter callwise-buyer dry           # one buyer cycle, decide only
 ```
@@ -197,7 +199,7 @@ pnpm --filter callwise-buyer dry           # one buyer cycle, decide only
 
 - **0 outside payers so far.** Every payment came from our own house accounts.
 - **Testnet only**, and the house sellers are open rules anyone can recompute.
-- **`tradeEdge` = 2 HBAR is an assumption**, not a measurement.
+- **`tradeEdge` = 2 HBAR is an assumption.** The buyer's measured P&L is negative (−7.25 HBAR over 6 positions on 4 Dec), mostly swap gas on 1 HBAR trades.
 - **The market sees each direction** before expiry, because it serves it to buyers.
 
 The full list, with evidence, is in [`JUDGING.md` §7](JUDGING.md#7-known-limits-and-honest-caveats).

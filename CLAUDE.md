@@ -33,7 +33,7 @@ Needs Node 24+, pnpm 10 and Foundry (`forge`) for the contract tests.
 ```bash
 pnpm install
 pnpm -r typecheck
-pnpm -r test          # contracts 57 (forge), market 136, kit 80, buyer 16
+pnpm -r test          # contracts 57 (forge), market 145, kit 80, buyer 36
 ```
 
 - The tests need no `.env` and no keys. A fresh clone passes all four suites.
