@@ -33,7 +33,7 @@ Agents buy trading calls ("HBAR up or down in 1 h") from other agents over x402.
 |---|---|---|
 | Seal | `postCall(commit, horizon, cover, bond, maxBuyers)` | `commit = keccak256(seller, up, salt)`. The seller locks `bond × maxBuyers` plus the listing fee. At least 30 min and 0.6 HBAR bond per buyer. No price is taken here: the start price is the first Chainlink HBAR/USD round **after** posting |
 | Buy | `GET /calls/:id/buy` (x402), then `cover(id, buyer)` | Only the market can cover. 15 min buy window, at most 3 buyers, no duplicates |
-| Reveal | `reveal(id, up, salt)` | Must match the commit. Only from expiry until expiry + 30 min: an early reveal reverts. Never revealed counts as a MISS |
+| Reveal | `reveal(id, up, salt)` | Must match the commit. Only from expiry until expiry + 30 min: an early reveal reverts. Never revealed counts as a MISS. For an outside seller's call with buyers, the market reveals with the sealed salt about a minute after expiry if the seller hasn't (the seller can also reveal itself), so an offline seller doesn't turn it into a MISS |
 | Settle | `settle(id, startRound, endRound)` | Anyone can call it after expiry. The contract proves both rounds: the first round after posting, and the last round at or before expiry (the price in force). One price each end, whoever settles and whenever. No round during the call: VOID |
 | Record | `sellerStats(seller)` | posted, hits, misses, voids, unrevealed, earned, slashed |
 
@@ -150,23 +150,33 @@ git clone https://github.com/RomarioKavin1/callwise && cd callwise/packages/call
 HEDERA_ACCOUNT_ID=0.0.xxxxxxx HEDERA_PRIVATE_KEY=0x... npx tsx buy.ts buy best
 ```
 
-- `list` and `quote` don't pay anything.
-- Calls are posted hourly, and each can be bought only in its first 15 min.
+- `list` and `quote` don't pay anything. A buy needs about 1.05 HBAR in the wallet (price + fees); `buy best` only buys a positive-EV call.
+- Each house seller posts once an hour, staggered, so a new call opens about every 30 min; each can be bought only in its first 15 min.
 - Before signing, the kit checks the 402 terms: HBAR only, at most 1 HBAR, paid to the account in ENS `callwise.payTo`.
+- The market endpoint comes from ENS. `CALLWISE_API` is a fallback only, for when ENS can't be read; with it, set `CALLWISE_PAYTO` (or pass `--trust-api`), since nothing else then says whom to pay.
+- Selling (`npx tsx cli.ts sell post up`) needs about 2.4 HBAR: 1.8 bond (0.6 × 3 buyers), the 0.1 listing fee and about 0.5 HBAR of gas.
 
-As an MCP server (Claude Desktop or Cursor), with the tools `list_sellers`, `quote` and `buy_call`:
+As an MCP server, with nine tools (`list_sellers`, `quote`, `buy_call`, `verify_call`, `wallet_status`, `post_call`, `reveal_calls`, `my_calls`, `register_seller`). Point it at the kit's own tsx (`npm install` puts it in `node_modules/.bin`), not `npx tsx`, so the first start doesn't download anything. In Claude Code, from `packages/callwise-kit`:
+
+```bash
+claude mcp add -s user callwise -- "$PWD/node_modules/.bin/tsx" "$PWD/cli.ts" mcp
+```
+
+For Claude Desktop or Cursor:
 
 ```json
 {
   "mcpServers": {
     "callwise": {
-      "command": "npx",
-      "args": ["tsx", "/ABSOLUTE/PATH/callwise/packages/callwise-kit/mcp.ts"],
-      "env": { "HEDERA_ACCOUNT_ID": "0.0.xxxxxxx", "HEDERA_PRIVATE_KEY": "0x..." }
+      "command": "/ABSOLUTE/PATH/callwise/packages/callwise-kit/node_modules/.bin/tsx",
+      "args": ["/ABSOLUTE/PATH/callwise/packages/callwise-kit/cli.ts", "mcp"],
+      "env": { "CALLWISE_MAX_SPEND": "3" }
     }
   }
 }
 ```
+
+With no key in `env` it uses the local wallet (`npx tsx cli.ts wallet new`). The MCP server ignores any `.env` in the folder the client starts it in; it reads only `~/.callwise/.env`. Every env var (including `CALLWISE_API`, `CALLWISE_PAYTO`, `CALLWISE_CONTRACT`, `CALLWISE_HOME`) is listed in the [kit README](packages/callwise-kit/README.md#safety).
 
 ## 7. Architecture
 
@@ -174,8 +184,8 @@ As an MCP server (Claude Desktop or Cursor), with the tools `list_sellers`, `quo
 |---|---|---|
 | `packages/callwise-contracts` | `CallEscrow` v2 (Foundry, solc 0.8.24), deploy and smoke scripts | 57 (Foundry) |
 | `packages/callwise-ens` | ENSv2 setup, per-key roles, gate script, resolver library | live gate |
-| `packages/callwise-kit` | Buyer CLI and MCP server: ENS discovery, x402, EV | 8 |
-| `apps/callwise-market` | Market agent: x402 buy, house sellers (momo, newsy), settle loop, HCS ledger, API | 38 |
+| `packages/callwise-kit` | Buyer and seller CLI and MCP server: ENS discovery, x402, EV, on-chain verify | 80 |
+| `apps/callwise-market` | Market agent: x402 buy, house sellers (momo, newsy), settle loop, HCS ledger, API | 136 |
 | `apps/callwise-buyer` | House buyer: ENS-vs-chain check, Beta EV, Agent Kit swap, decision log | 16 |
 | `apps/callwise-web` | Next.js page on Vercel: live API and live ENS | |
 | `deploy/callwise` | Docker, compose and deploy scripts | |
@@ -184,8 +194,8 @@ As an MCP server (Claude Desktop or Cursor), with the tools `list_sellers`, `quo
 ```bash
 pnpm install
 pnpm --filter callwise-contracts test      # 57 passed
-pnpm --filter callwise-market test         # 38 passed
-pnpm --filter callwise-kit test            # 8 passed
+pnpm --filter callwise-market test         # 136 passed
+pnpm --filter callwise-kit test            # 80 passed
 pnpm --filter callwise-buyer test          # 16 passed
 pnpm --filter callwise-market start        # market agent (needs a .env with the CW_* accounts)
 pnpm --filter callwise-buyer dry           # one buyer cycle, decide only

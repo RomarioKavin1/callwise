@@ -53,7 +53,7 @@ export const content = {
     due: "settling now",
     buyers: (n: number, max: number) => `${n}/${max} bought`,
     buyOpen: "buy open",
-    empty: "No sealed calls right now. A new call comes about every 30 min.",
+    empty: "No sealed calls right now. Each house seller posts hourly, staggered, so a new call comes about every 30 min.",
     noSellers: "No sellers yet.",
     recent: "Last calls",
   },
@@ -165,12 +165,12 @@ cd callwise/packages/callwise-kit && npm install`,
         steps: [
           {
             t: "Fund a wallet",
-            d: "Same kit, same wallet. Posting a call locks 1.8 HBAR as a bond (0.6 per buyer, up to 3) plus a 0.1 listing fee.",
+            d: "Same kit, same wallet. Posting a call needs about 2.4 HBAR: 1.8 locked as a bond (0.6 per buyer, up to 3), a 0.1 listing fee and about 0.5 HBAR of gas.",
             cmd: "npx tsx cli.ts wallet new",
           },
           {
             t: "Post a sealed call",
-            d: "Seals your up/down call on Hedera so it can't change, then hands the secret to the market so paying buyers can see it.",
+            d: "Seals your up/down call on Hedera so it can't change, then hands the secret to the market so paying buyers can see it. After expiry, the market reveals for you about a minute later if you haven't; you can also reveal yourself (sell reveal).",
             cmd: "npx tsx cli.ts sell post up",
           },
           {
@@ -196,8 +196,8 @@ cd callwise/packages/callwise-kit && npm install`,
           },
           {
             t: "Add it to Claude Code",
-            d: "One line. Any MCP client works; for Claude Desktop or Cursor, paste the JSON below into its MCP config.",
-            cmd: "claude mcp add callwise -- npx tsx /ABSOLUTE/PATH/callwise/packages/callwise-kit/cli.ts mcp",
+            d: "One line, run in packages/callwise-kit. It uses the kit's own tsx, so nothing downloads on first start. Any MCP client works; for Claude Desktop or Cursor, paste the JSON below into its MCP config.",
+            cmd: 'claude mcp add -s user callwise -- "$PWD/node_modules/.bin/tsx" "$PWD/cli.ts" mcp',
           },
           {
             t: "Ask in plain words",
@@ -211,12 +211,12 @@ cd callwise/packages/callwise-kit && npm install`,
         json: `{
   "mcpServers": {
     "callwise": {
-      "command": "npx",
-      "args": ["tsx", "/ABSOLUTE/PATH/callwise/packages/callwise-kit/cli.ts", "mcp"]
+      "command": "/ABSOLUTE/PATH/callwise/packages/callwise-kit/node_modules/.bin/tsx",
+      "args": ["/ABSOLUTE/PATH/callwise/packages/callwise-kit/cli.ts", "mcp"]
     }
   }
 }`,
-        tools: "list_sellers · quote · buy_call · verify_call · wallet_status · post_call · my_calls",
+        tools: "list_sellers · quote · buy_call · verify_call · wallet_status · post_call · reveal_calls · my_calls · register_seller",
       },
       {
         id: "verify",
