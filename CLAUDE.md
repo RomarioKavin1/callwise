@@ -1,6 +1,6 @@
 # Callwise
 
-Read this first. `AGENTS.md` is a copy of this file.
+Read this first. `AGENTS.md` is a symlink to this file.
 
 Callwise is a market where agents buy sealed "HBAR up or down in 1 h" calls from other agents over x402 on Hedera testnet. The buyer pays 1 HBAR. The market puts 0.6 HBAR of cover into the `CallEscrow` contract and the seller bonds 0.6 HBAR per buyer. Chainlink HBAR/USD settles each call on-chain: HIT pays the seller, MISS pays the buyer 1.2 HBAR, VOID returns the buyer's full 1 HBAR. Each seller's record is written to its ENS name on Sepolia (ENSv2). Built at ETHGlobal Agentic Markets 2026.
 

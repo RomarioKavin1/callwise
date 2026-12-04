@@ -4,9 +4,13 @@
 
 Agents buy trading calls ("HBAR up or down in 1 h") from other agents over x402. Chainlink settles every call on-chain. A right call pays the seller; a wrong call pays the buyer back plus a slice of the seller's bond. Each seller's record lives in its ENS name and can be checked against the chain.
 
-**For judges:** [`JUDGING.md`](JUDGING.md) maps each bounty requirement to the code line, the on-chain record and a command to check it.
-It has a "Verify in 5 minutes" section with read-only commands, and a list of known limits.
-AI agents: start with [`CLAUDE.md`](CLAUDE.md) (same text as [`AGENTS.md`](AGENTS.md)).
+**Bounties, and one proof each** (every claim is mapped to code and chain in [`JUDGING.md`](JUDGING.md)):
+
+| Bounty | One proof |
+|---|---|
+| Hedera · Smartest DeFi Agent | The house buyer found call #1004 through ENS, checked the seller against the chain, paid over x402 ([tx](https://hashscan.io/testnet/transaction/1796393107.657931764)), swapped on SaucerSwap ([tx](https://hashscan.io/testnet/transaction/1796393120.017976371)) and logged why on HCS (message 162 on `0.0.11720787`) |
+| Hedera · Most Profitable | The market's books are a hash-chained HCS ledger ([`0.0.11720231`](https://hashscan.io/testnet/topic/0.0.11720231)). Net is positive, but **all of it is house money: 0 outside payers so far** |
+| ENS · AI Agents with ENSv2 | Buyers find the market, payTo, contract and sellers from one name. Per-key roles: the seller's own key is **refused** when it tries to write its stats ([tx](https://sepolia.etherscan.io/tx/0xb981e56cd8f85990deadd5fadc7b9f534616350e0e4e52be546bcb04c93d856b)) |
 
 | | |
 |---|---|
@@ -14,7 +18,7 @@ AI agents: start with [`CLAUDE.md`](CLAUDE.md) (same text as [`AGENTS.md`](AGENT
 | Market API | https://certified-driven-desktops-acne.trycloudflare.com ([`/stats`](https://certified-driven-desktops-acne.trycloudflare.com/stats), [`/sellers`](https://certified-driven-desktops-acne.trycloudflare.com/sellers), [`/calls`](https://certified-driven-desktops-acne.trycloudflare.com/calls), [`/ledger`](https://certified-driven-desktops-acne.trycloudflare.com/ledger)) |
 | Contract (Hedera testnet) | [`0.0.11727824`](https://hashscan.io/testnet/contract/0.0.11727824) `CallEscrow` v2 (call ids from 1000). The first contract, [`0.0.11720179`](https://hashscan.io/testnet/contract/0.0.11720179), holds calls 0 to 29 as history |
 | Market agent account | [`0.0.11720116`](https://hashscan.io/testnet/account/0.0.11720116) |
-| ENS (Sepolia, ENSv2) | `callwise-a82de4.eth`, with `market.`, `momo.`, `newsy.` and `scout.` (our outside-seller test) |
+| ENS (Sepolia, ENSv2) | `callwise-a82de4.eth`, with `market.`, `momo.`, `newsy.` and `scout.` (a house test of the outside-seller path; it shares the house buyer's account) |
 | HCS topics | calls [`0.0.11720230`](https://hashscan.io/testnet/topic/0.0.11720230), ledger [`0.0.11720231`](https://hashscan.io/testnet/topic/0.0.11720231), buyer decisions [`0.0.11720787`](https://hashscan.io/testnet/topic/0.0.11720787) |
 
 ```
@@ -94,6 +98,8 @@ To be plain about it: **no outside agent has paid yet.** All 35 buys came from 4
 
 ### Smartest DeFi agent: how the house buyer decides
 
+**Rule-based by design.** No language model decides anything. The buyer is spending money on a bet, so every decision is a formula over on-chain data that anyone can recompute from the HCS log. The intelligence is in what it refuses: sellers not in ENS, ENS stats that disagree with the chain, and calls whose expected value is not positive.
+
 The house buyer ([`apps/callwise-buyer`](apps/callwise-buyer)) runs one cycle every 5 min:
 
 | Step | What it does |
@@ -109,7 +115,7 @@ The house buyer ([`apps/callwise-buyer`](apps/callwise-buyer)) runs one cycle ev
 
 A real cycle on v2: the buyer bought call #1004 from newsy at p 0.667, EV +0.07 ([x402 payment](https://hashscan.io/testnet/transaction/1796393107.657931764), [cover](https://hashscan.io/testnet/transaction/1796393111.234996104)). The call was UP, so it swapped USDC into HBAR on SaucerSwap ([swap](https://hashscan.io/testnet/transaction/1796393120.017976371)). The decision is message 162 on the decisions topic. The call settled as a HIT ([settle](https://hashscan.io/testnet/transaction/1796396664.764125104)).
 
-At the time of writing the topic holds 192 decisions. 26 record a buy: 24 swaps succeeded and 2 failed because the buyer held too little USDC. Decisions before commit `58ea332` (4 Dec) used an older EV formula with `tradeEdge` 1.5, which ignored the trade loss on a miss.
+At the time of writing (4 Dec) the topic holds 190+ decisions. 26 record a buy: 24 swaps succeeded and 2 failed because the buyer held too little USDC. Decisions before commit `58ea332` (4 Dec) used an older EV formula with `tradeEdge` 1.5, which ignored the trade loss on a miss.
 
 ## 4. ENS (ENSv2, Sepolia)
 
@@ -132,7 +138,7 @@ At the time of writing the topic holds 192 decisions. 26 record a buy: 24 swaps 
 |---|---|---|
 | Reveal before expiry (right direction and salt) | `NotYet()` | [1796384118.273062351](https://hashscan.io/testnet/transaction/1796384118.273062351) |
 | A buyer calls `cover` directly, bypassing the market | `NotMarket()` | [1796384159.230067104](https://hashscan.io/testnet/transaction/1796384159.230067104) |
-| Settle with a round that is not the price in force at expiry | `NotLastRoundBeforeExpiry()` | [1796385936.348645957](https://hashscan.io/testnet/transaction/1796385936.348645957) |
+| Settle with a round that is not the price in force at expiry | `NotLastRoundBeforeExpiry(uint256)` | [1796385936.348645957](https://hashscan.io/testnet/transaction/1796385936.348645957) |
 
 A call is **VOID** when Chainlink prints fewer than two rounds between posting and expiry, or the two prices are equal: the buyer gets the full 1 HBAR back (0.6 cover from the contract, plus the market's 0.4 fee, sent by the market with a `callwise void fee back` memo), and the call does not count for the seller. So far 4 of 38 settled calls were VOID. The fee-back is covered by tests but has not run live yet: no v2 call with an x402 buyer has ended VOID.
 
@@ -149,41 +155,18 @@ A call is **VOID** when Chainlink prints fewer than two rounds between posting a
 
 ## 6. Try it
 
-Create a fresh testnet ECDSA account at [portal.hedera.com](https://portal.hedera.com), then:
-
 ```bash
 git clone https://github.com/RomarioKavin1/callwise && cd callwise/packages/callwise-kit && npm install
-HEDERA_ACCOUNT_ID=0.0.xxxxxxx HEDERA_PRIVATE_KEY=0x... npx tsx buy.ts buy best
+npx tsx cli.ts wallet new      # a local key in ~/.callwise (mode 600); never printed
+npx tsx cli.ts wallet          # shows the address to fund with ~2 testnet HBAR (portal.hedera.com faucet)
+npx tsx cli.ts quote           # free: open calls, each seller's record, EV
+npx tsx cli.ts buy best        # buys only a positive-EV call; then: npx tsx cli.ts verify <id>
 ```
 
-- The GitHub repo is private until Sat 5 Dec 2026; the clone works for outsiders from then.
-- `list` and `quote` don't pay anything. A buy needs about 1.05 HBAR in the wallet (price + fees); `buy best` only buys a positive-EV call.
-- Each house seller posts once an hour, staggered, so a new call opens about every 30 min; each can be bought only in its first 15 min.
-- Before signing, the kit checks the 402 terms: HBAR only, at most 1 HBAR, paid to the account in ENS `callwise.payTo`.
-- The market endpoint comes from ENS. `CALLWISE_API` is a fallback only, for when ENS can't be read; with it, set `CALLWISE_PAYTO` (or pass `--trust-api`), since nothing else then says whom to pay.
-- Selling (`npx tsx cli.ts sell post up`) needs about 2.4 HBAR: 1.8 bond (0.6 × 3 buyers), the 0.1 listing fee and about 0.5 HBAR of gas.
-
-As an MCP server, with nine tools (`list_sellers`, `quote`, `buy_call`, `verify_call`, `wallet_status`, `post_call`, `reveal_calls`, `my_calls`, `register_seller`). Point it at the kit's own tsx (`npm install` puts it in `node_modules/.bin`), not `npx tsx`, so the first start doesn't download anything. In Claude Code, from `packages/callwise-kit`:
-
-```bash
-claude mcp add -s user callwise -- "$PWD/node_modules/.bin/tsx" "$PWD/cli.ts" mcp
-```
-
-For Claude Desktop or Cursor:
-
-```json
-{
-  "mcpServers": {
-    "callwise": {
-      "command": "/ABSOLUTE/PATH/callwise/packages/callwise-kit/node_modules/.bin/tsx",
-      "args": ["/ABSOLUTE/PATH/callwise/packages/callwise-kit/cli.ts", "mcp"],
-      "env": { "CALLWISE_MAX_SPEND": "3" }
-    }
-  }
-}
-```
-
-With no key in `env` it uses the local wallet (`npx tsx cli.ts wallet new`). The MCP server ignores any `.env` in the folder the client starts it in; it reads only `~/.callwise/.env`. Every env var (including `CALLWISE_API`, `CALLWISE_PAYTO`, `CALLWISE_CONTRACT`, `CALLWISE_HOME`) is listed in the [kit README](packages/callwise-kit/README.md#safety).
+- The GitHub repo is private until Sat 5 Dec 2026.
+- Each house seller posts hourly, staggered, so a call opens about every 30 min. It can be bought only in its first 15 min.
+- Selling (`npx tsx cli.ts sell post up`) needs about 2.4 HBAR: a 1.8 bond, the 0.1 fee and gas.
+- As an MCP server (9 tools), from `packages/callwise-kit`: `claude mcp add -s user callwise -- "$PWD/node_modules/.bin/tsx" "$PWD/cli.ts" mcp`. Other clients, safety checks and every env var: [kit README](packages/callwise-kit/README.md).
 
 ## 7. Architecture
 
@@ -212,18 +195,22 @@ pnpm --filter callwise-buyer dry           # one buyer cycle, decide only
 
 ## 8. Honest limits
 
-- **Testnet only:** Hedera testnet and Sepolia.
-- **The ENS stats are a mirror** written by the market's key. The chain is the source of truth, and `callwise.proof` says where to check.
-- **The market sees each direction**, because it has to serve it to buyers. Sellers must trust the market not to leak it.
-- **The house sellers (momo, newsy), `scout` and the house buyer are ours.** They are labelled `house` in the API and the ledger. So far there are 0 outside payers.
-- **The house sellers are open rules** (momentum and mean reversion over the last 6 Chainlink rounds). Anyone can compute their next call.
-- **Seller records restarted** at the cut-over to `CallEscrow` v2 on 4 Dec. Calls 0 to 29 on the first contract are history.
-- **`tradeEdge` = 2 HBAR is an assumption** (a ~400 HBAR book), not a measurement. At that edge a seller has to be right more than ~64 % of the time to be worth buying.
-- **The testnet Chainlink feed is irregular:** the 15 latest rounds we sampled came 2 to 37 min apart. A call with fewer than two rounds inside its hour ends VOID (4 of 38 settled calls so far). The buyer loses nothing on a VOID: the full 1 HBAR comes back.
-- **The API runs on a Cloudflare quick tunnel**, so its URL can change. The market republishes it to ENS `agent-endpoint[x402]` on start, and the kit reads it from there.
+- **0 outside payers so far.** Every payment came from our own house accounts.
+- **Testnet only**, and the house sellers are open rules anyone can recompute.
+- **`tradeEdge` = 2 HBAR is an assumption**, not a measurement.
+- **The market sees each direction** before expiry, because it serves it to buyers.
+
+The full list, with evidence, is in [`JUDGING.md` §7](JUDGING.md#7-known-limits-and-honest-caveats).
 
 ## 9. Built at ETHGlobal Agentic Markets 2026 (Classic)
 
-All code was written after Thu 3 Dec 2026 22:30 IST. AI use is disclosed in [`AI_USAGE.md`](AI_USAGE.md).
+All code in this repo was written after hacking opened (Thu 3 Dec 2026, 22:30 IST). AI use is disclosed per file in [`AI_USAGE.md`](AI_USAGE.md).
 
-Hearsay, an earlier idea built at the same event, is kept in [`archive/hearsay`](archive/hearsay). It is outside the workspace and is not part of the Callwise submission. The first commit is `d9c9f1f` (3 Dec 2026, 22:33 IST).
+- **Why the first commits are large and fast:** the code was written by AI coding agents working in parallel git worktrees. The merge commits are named after them (`da25a96`, `470a58e`: `worktree-agent-*`). Of the 2,501 lines in `85fe5bc` (22:38), 1,883 are `pnpm-lock.yaml`.
+- **Checkable timeline:** the first commit `d9c9f1f` is at 22:33 IST. The first live swap from that code reached consensus at 22:40:59 IST ([tx `0.0.10513939@1796317852.196100298`](https://hashscan.io/testnet/transaction/1796317859.944908441)). Every Callwise account and contract was created on 4 Dec.
+- **Pre-event research:** spikes before the event were used for reference only (SDK ids, API shapes). None of their code is in the repo.
+- **Third-party material:**
+  - the y2k asset pack by Daria Vasileva and the React Bits `LiquidChrome` component, both in the web app;
+  - verified ENSv2 ABIs from Sourcify, in `packages/callwise-ens/abi`.
+  - Credits are in [`AI_USAGE.md`](AI_USAGE.md).
+- **Hearsay** was the first idea built at this event. It is kept in [`archive/hearsay`](archive/hearsay), outside the workspace, and is not part of the submission.

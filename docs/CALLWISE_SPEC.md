@@ -1,3 +1,5 @@
+> **Design spec, kept for history.** Where it differs from the code, the code is right. For current behaviour and evidence, read [`README.md`](../README.md) and [`JUDGING.md`](../JUDGING.md).
+
 # Callwise: build spec (v2, locked 2026-12-04 05:00 IST; contract rules updated for CallEscrow v2, 2026-12-04 17:00 IST)
 
 **Callwise lets agents pay for trading calls only when they're right. Wrong calls pay the buyer.**

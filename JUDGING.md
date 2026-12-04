@@ -38,7 +38,7 @@ The agent is the house buyer, `apps/callwise-buyer`. It runs one cycle every 5 m
 | The market escrowed 0.6 HBAR cover for it | [cover](https://hashscan.io/testnet/transaction/1796393111.234996104) on `CallEscrow` | `curl -s $MIRROR/contracts/results/0xadda4ac7ad9f438122e014bab416e9962355d9df23d63653f6e9314628ce083f` |
 | The call was UP, so it swapped USDC for HBAR on SaucerSwap V1 (router `0.0.19264`) | [swap](https://hashscan.io/testnet/transaction/1796393120.017976371) | `curl -s $MIRROR/transactions/0.0.11720119-1796393112-541823474` shows `CONTRACTCALL` on `0.0.19264`, `SUCCESS` |
 | Chainlink settled the call as a HIT | [settle](https://hashscan.io/testnet/transaction/1796396664.764125104): start 0.04784604, end 0.04787362 | `npx tsx cli.ts verify 1004` in `packages/callwise-kit` |
-| This is routine, not a one-off | The decisions topic holds 192 messages. 26 record a buy. 24 of those swaps succeeded and 2 failed because the buyer held too little USDC | Page through `$MIRROR/topics/0.0.11720787/messages` and count messages with a `buy` field |
+| This is routine, not a one-off | The decisions topic held 192 messages on 4 Dec, 22:10 IST (190+). 26 record a buy. 24 of those swaps succeeded and 2 failed because the buyer held too little USDC | Page through `$MIRROR/topics/0.0.11720787/messages` and count messages with a `buy` field |
 | The cycle is: ENS, check, EV, buy, swap, log | `apps/callwise-buyer/src/cycle.ts:67-147` | Read it; `pnpm --filter callwise-buyer dry` runs one cycle without paying |
 
 ### 1.2 How it decides
@@ -121,7 +121,7 @@ What is hard-coded, to be exact:
 | **After a buy the kit checks the chain:** commit matches, you are a buyer, the cover is there | `packages/callwise-kit/src/verify.ts:58`, `:121-152` | `npx tsx cli.ts verify` |
 | **Only the market can cover** | `packages/callwise-contracts/contracts/src/CallEscrow.sol:154-156`, `:258` | Reverted tx [`NotMarket()`](https://hashscan.io/testnet/transaction/1796384159.230067104) |
 | **No reveal before expiry**, even with the right salt | `packages/callwise-contracts/contracts/src/CallEscrow.sol:247` | Reverted tx [`NotYet()`](https://hashscan.io/testnet/transaction/1796384118.273062351) |
-| **One settlement price:** the last round at or before expiry | `packages/callwise-contracts/contracts/src/CallEscrow.sol:343-369` | Reverted tx [`NotLastRoundBeforeExpiry`](https://hashscan.io/testnet/transaction/1796385936.348645957) |
+| **One settlement price:** the last round at or before expiry | `packages/callwise-contracts/contracts/src/CallEscrow.sol:343-369` | Reverted tx [`NotLastRoundBeforeExpiry(uint256)`](https://hashscan.io/testnet/transaction/1796385936.348645957) |
 | **Term floors:** horizon at least 30 min, bond at least 0.6 HBAR | `packages/callwise-contracts/contracts/src/CallEscrow.sol:216-220` | Reverted txs [60 s horizon](https://hashscan.io/testnet/transaction/1796384143.182247804), [1-tinybar bond](https://hashscan.io/testnet/transaction/1796384150.699380104) |
 | **Payout gas is capped** at 50k. A failed push is parked, not lost | `packages/callwise-contracts/contracts/src/CallEscrow.sol:90`, `:429-431` | `packages/callwise-contracts/contracts/test/Audit.t.sol:51`, `:88` |
 | **A seller cannot buy its own call** | `apps/callwise-market/src/buy.ts:174-179` | `apps/callwise-market/test/selfbuy.test.ts` |
@@ -135,6 +135,7 @@ All smoke transactions are in [`packages/callwise-contracts/SMOKE.md`](packages/
 TX=$(curl -s "$MIRROR/transactions?timestamp=1796384118.273062351" | python3 -c "import json,sys;print(json.load(sys.stdin)['transactions'][0]['transaction_id'])")
 curl -s "$MIRROR/contracts/results/$TX" | python3 -c "import json,sys;j=json.load(sys.stdin);print(j['result'],j['error_message'])"
 # CONTRACT_REVERT_EXECUTED 0x0d3f7776     (cast sig 'NotYet()' = 0x0d3f7776)
+# NotLastRoundBeforeExpiry takes an argument: cast sig 'NotLastRoundBeforeExpiry(uint256)' = 0x6b13ff0d
 ```
 
 ## 5. ETHGlobal Classic
@@ -142,6 +143,8 @@ curl -s "$MIRROR/contracts/results/$TX" | python3 -c "import json,sys;j=json.loa
 | Claim | Evidence | How to check |
 |---|---|---|
 | All code was written after Thu 3 Dec 2026 22:30 IST | First commit `d9c9f1f` at 22:33:03 IST | `git log --reverse --format='%h %ad %s' --date=iso \| head -1` |
+| The fast, large first commits are AI agents, not pre-written code | Merge commits `da25a96`, `470a58e` are named `worktree-agent-*`. 1,883 of the 2,501 lines in `85fe5bc` are `pnpm-lock.yaml`. The first live swap reached consensus at 22:40:59 IST, 8 min after the first commit | `git show --stat 85fe5bc \| tail -3`; `curl -s $MIRROR/transactions/0.0.10513939-1796317852-196100298` |
+| Every Callwise account and contract is new | Market account `0.0.11720116` was created 4 Dec 04:26 IST; CallEscrow v2 on 4 Dec | `curl -s $MIRROR/accounts/0.0.11720116` (`created_timestamp`) |
 | AI use is disclosed | [`AI_USAGE.md`](AI_USAGE.md). Most commits also carry a `Co-Authored-By` trailer | `git log --format='%(trailers:key=Co-Authored-By,valueonly)' \| sort \| uniq -c` |
 | `archive/hearsay` is the first idea from the same event, abandoned on 4 Dec. It is not in the workspace | `pnpm-workspace.yaml`, commit `7ccc116` | `cat pnpm-workspace.yaml` |
 
@@ -220,7 +223,7 @@ If the API URL is dead, the tunnel was restarted. Step 3's `list` prints the cur
 - **Testnet only.** Hedera testnet and Sepolia. Sepolia gas for ENS writes is not in the market's P&L.
 - **`docs/CALLWISE_SPEC.md` is the build spec, not a reference.** Where it differs from the code, the code wins.
 
-## 8. Audit and test history
+## 8. AI review findings, their fixes and tests
 
 On 4 Dec an AI reviewer audited the v1 contract, the market and the kit, and a second AI agent ran the whole flow as a new user from a fresh clone. The reports are in the builder's private notes, not in this repo. What is in the repo: the fixes, their tests, and the commit messages.
 
@@ -251,7 +254,7 @@ On 4 Dec an AI reviewer audited the v1 contract, the market and the kit, and a s
 | A VOID cost the buyer the 0.4 fee | The market sends the fee back | `apps/callwise-market/src/buy.ts:278-303` |
 | After the cut-over the kit's `sell` commands failed on v1 calls | The call id picks the contract | `packages/callwise-kit/src/chain.ts:55-58` |
 
-**Test counts**, from `pnpm -r test` on 4 Dec at commit `7ccc116`:
+**Test counts**, from `pnpm -r test` on 4 Dec on `main`:
 
 | Package | Tests | Runner |
 |---|---|---|
