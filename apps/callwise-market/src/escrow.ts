@@ -98,11 +98,28 @@ export function gasLimitFor(estimate: bigint, extraGas = 0n, cap = GAS_CAP): big
   return want > cap ? cap : want;
 }
 
+const NONCE_RETRY_MS = Number(process.env.CALLWISE_NONCE_RETRY_MS || 4000);
+/** True when a JSON-RPC relay refused a tx for its nonce (nothing ran on-chain). */
+export function isWrongNonce(e: unknown): boolean {
+  const s = `${(e as { message?: string })?.message ?? ""} ${JSON.stringify((e as { info?: unknown })?.info ?? "")}`;
+  return /WRONG_NONCE|nonce too low|nonce has already been used/i.test(s);
+}
+
 async function send(c: Contract, method: string, args: unknown[], valueTinybar = 0n, extraGas = 0n): Promise<TransactionReceipt> {
   const fn = c.getFunction(method);
   const overrides: Record<string, bigint> = valueTinybar ? { value: weibar(valueTinybar) } : {};
   const est = await fn.estimateGas(...args, overrides);
-  const tx = await fn.send(...args, { ...overrides, gasLimit: gasLimitFor(est, extraGas) });
+  const gasLimit = gasLimitFor(est, extraGas);
+  let tx;
+  try {
+    tx = await fn.send(...args, { ...overrides, gasLimit });
+  } catch (e) {
+    // Hedera's relay can reject with WRONG_NONCE right after this account's previous tx confirmed (the pending
+    // nonce lags). Nothing was executed, so wait for the nonce to catch up and send once more.
+    if (!isWrongNonce(e)) throw e;
+    await new Promise((r) => setTimeout(r, NONCE_RETRY_MS));
+    tx = await fn.send(...args, { ...overrides, gasLimit });
+  }
   const rc = await tx.wait();
   if (!rc || rc.status !== 1) throw new Error(`${method} reverted (${tx.hash})`);
   return rc;

@@ -5,6 +5,10 @@ import { startApi } from "./api.ts";
 import { Store } from "./store.ts";
 import { readCallwise, writeMarketRecords, writeSellerRecords } from "./ens.ts";
 
+// A stray promise rejection (e.g. from inside the RPC client) must not kill the market: every step of the loop
+// already catches its own errors and retries next tick, and state is written after each change.
+process.on("unhandledRejection", (e) => log(`unhandled rejection (kept running): ${String((e as Error)?.message ?? e).slice(0, 300)}`));
+
 const store = new Store(DATA_DIR);
 const agent = new CallwiseAgent(store);
 log(`callwise-market ${agent.market.id}${DEMO ? ` DEMO horizon ${HORIZON_S}s` : ""}; contract ${agent.escrow()?.contractId ?? "not deployed yet"}`);
