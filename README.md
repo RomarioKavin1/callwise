@@ -115,7 +115,7 @@ The house buyer ([`apps/callwise-buyer`](apps/callwise-buyer)) runs one cycle ev
 
 A real cycle on v2: the buyer bought call #1004 from newsy at p 0.667, EV +0.07 ([x402 payment](https://hashscan.io/testnet/transaction/1796393107.657931764), [cover](https://hashscan.io/testnet/transaction/1796393111.234996104)). The call was UP, so it swapped USDC into HBAR on SaucerSwap ([swap](https://hashscan.io/testnet/transaction/1796393120.017976371)). The decision is message 162 on the decisions topic. The call settled as a HIT ([settle](https://hashscan.io/testnet/transaction/1796396664.764125104)).
 
-**Measured, not assumed:** when a call it bought closes, the buyer marks its swap with the Chainlink move from entry to the call's end price, minus the swap's real network fee. It publishes one `position` record per closed call on the same topic, with amounts in and out, prices and P&L (`apps/callwise-buyer/src/pnl.ts`). Anyone can rebuild the running total from the public topic with `pnpm --filter callwise-buyer pnl`. On 4 Dec it read **−7.25 HBAR over 6 closed positions** (swap −3.65, call −3.6). Most of the loss is gas: a SaucerSwap `buy_hbar` uses about 870k gas, about 1.5 HBAR, against a 1 HBAR demo trade. At this size the trade leg can't pay; it only makes sense when the trade is far larger than the fee.
+**Measured, not assumed:** when a call it bought closes, the buyer marks its swap with the Chainlink move from entry to the call's end price, minus the swap's real network fee. It publishes one `position` record per closed call on the same topic, with amounts in and out, prices and P&L (`apps/callwise-buyer/src/pnl.ts`). Anyone can rebuild the running total from the public topic with `pnpm --filter callwise-buyer pnl`. On 4 Dec, 23:25 IST, it read **−34.4 HBAR over 26 closed positions** (swap −21.0, call −13.4). Only 3 of those are on CallEscrow v2 (−3.65); 23 were bought on v1, most under the old EV formula that favoured weaker sellers. Most of the loss is gas: a SaucerSwap `buy_hbar` uses about 870k gas, about 1.5 HBAR, against a 1 HBAR demo trade. At this size the trade leg can't pay; it only makes sense when the trade is far larger than the fee.
 
 At the time of writing (4 Dec) the topic holds 190+ decisions. 26 record a buy: 24 swaps succeeded and 2 failed because the buyer held too little USDC. Decisions before commit `58ea332` (4 Dec) used an older EV formula with `tradeEdge` 1.5, which ignored the trade loss on a miss.
 
@@ -199,7 +199,7 @@ pnpm --filter callwise-buyer dry           # one buyer cycle, decide only
 
 - **0 outside payers so far.** Every payment came from our own house accounts.
 - **Testnet only**, and the house sellers are open rules anyone can recompute.
-- **`tradeEdge` = 2 HBAR is an assumption.** The buyer's measured P&L is negative (−7.25 HBAR over 6 positions on 4 Dec), mostly swap gas on 1 HBAR trades.
+- **`tradeEdge` = 2 HBAR is an assumption.** The buyer's measured P&L is negative (−34.4 HBAR over 26 positions on 4 Dec, most bought on v1 under the old formula), and swap gas on 1 HBAR trades is the biggest cost.
 - **The market sees each direction** before expiry, because it serves it to buyers.
 
 The full list, with evidence, is in [`JUDGING.md` §7](JUDGING.md#7-known-limits-and-honest-caveats).
