@@ -8,6 +8,9 @@ import { readCallwise, writeMarketRecords, writeSellerRecords } from "./ens.ts";
 const store = new Store(DATA_DIR);
 const agent = new CallwiseAgent(store);
 log(`callwise-market ${agent.market.id}${DEMO ? ` DEMO horizon ${HORIZON_S}s` : ""}; contract ${agent.escrow()?.contractId ?? "not deployed yet"}`);
+// If the house set changed since lines were booked (CALLWISE_HOUSE_ACCOUNTS edited), publish one correction line.
+const note = agent.books.reclassify();
+if (note) log(`ledger: ${note.what}`);
 const server = startApi(agent);
 void publishEndpoints();
 
