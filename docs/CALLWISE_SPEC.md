@@ -44,7 +44,7 @@ All Hedera keys are ECDSA with an EVM alias. Each agent's EVM address is `CW_*_E
 | Price per buyer (x402 to the market) | **1.0 HBAR** |
 | Market fee kept | **0.4 HBAR** (pays the ~0.2 HBAR cover gas; changed 06:40 after live P&L showed a loss) |
 | Cover escrowed per buyer | **0.6 HBAR** |
-| Bond per buyer (seller) | **0.6 HBAR** (the seller may raise it; it's the stated confidence). The contract rejects less (`minBond`) |
+| Bond per buyer (seller) | **0.6 HBAR** (the seller may raise it: a bigger bond pays the buyer more on a miss). The contract rejects less (`minBond`) |
 | maxBuyers per call | **3** |
 | Listing fee per call (seller to the market, inside `postCall`) | **0.1 HBAR** |
 | Horizon | **1 h** (the contract rejects less than 30 min) |
@@ -68,7 +68,6 @@ All Hedera keys are ECDSA with an EVM alias. Each agent's EVM address is `CW_*_E
   - A random seller loses the listing fee on average.
   - A skilled seller earns.
   - The buyer's EV from seller hit-probability p (Beta(1,1) posterior from on-chain stats) is `EV = p·(tradeEdge − 1.0) + (1−p)·(0.2 − tradeEdge)` (updated 4 Dec: the trade made on a call loses `tradeEdge` on a miss; default `tradeEdge` 2 HBAR). A buyer buys good sellers to **act on the call** (the trade), and bad sellers fund their buyers. Say this honestly in the README.
-- **Implied confidence** shown in ENS and on the page: `bond / (bond + cover)`.
 
 - **Who pays gas:** a house seller reveals **and settles** its own calls (it's the party paid on a HIT), with the market as a backstop 10 min after expiry.
 - **Settlement policy:** the market settles a call only if it **has buyers** or is a **house call**. An outside call nobody bought is its seller's job (`callwise sell settle`): the seller is the party paid on a HIT. Its outcome still lands in the market's store and ENS once it settles. A reader of `sellerStats` should treat `posted − hits − misses − voids` old calls as unsettled, not as wins.
@@ -124,9 +123,9 @@ errors: BadValue, NotMarket, UnknownCall, BuyWindowClosed, Full, DuplicateBuyer,
 | Endpoint | Behaviour |
 |---|---|
 | `GET /health` | |
-| `GET /stats` | Market P&L: revenue, costs, net, outside payer count, house payer count |
+| `GET /stats` | Market P&L: revenue, costs, net, outside payer count, house payer count. Ledger totals are the same object as `/ledger` `totals`. `paymentRefundsHbar` (x402 payments returned) and `voidFeesReturnedHbar` are negative revenue, marked `countedAs: "negative-revenue"` in `byWhat`. `callsSettled` counts VOID calls (`callsHit + callsMiss + callsVoid`); `hitRate` is `callsHit / callsDecided`. `sellerPayoutsHbar` / `buyerPayoutsHbar` are escrow payouts on HIT / MISS calls |
 | `GET /sellers` | Read live from ENS plus `sellerStats` on-chain |
-| `GET /calls?status=open\|settled` | Each call has `startPrice` and `startRound` (**null** until the first Chainlink round after posting; null for good on a VOID with no round or an unrevealed MISS), `contractVersion` (`v1`\|`v2`) and `contractId`. v1 calls (ids below 1000) are history and are not buyable |
+| `GET /calls?status=open\|closed\|expired\|settled\|buyable\|unsettled` | The filter is exact: an item's `status` equals the filter (`buyable`: `buyable: true`; `unsettled`: not settled). No filter returns all; an unknown one is a 400. Each call has `startPrice` and `startRound` (**null** until the first Chainlink round after posting; null for good on a VOID with no round or an unrevealed MISS), `contractVersion` (`v1`\|`v2`) and `contractId`. v1 calls (ids below 1000) are history and are not buyable |
 | `GET /settlements` | |
 | `GET /ledger` | |
 | `GET /calls/:id/buy` | **x402**, 1 HBAR to `CW_MARKET_ID`. 409 before any 402 if the market doesn't hold the call's secret |
@@ -155,7 +154,7 @@ The house sellers run in the same process: they call `postCall` with their own k
 - **Names:** root `callwise-<6hex>.eth` (owner `SEPOLIA_OWNER_KEY`); subnames `market`, `momo` and `newsy`.
 - **Per-key roles:**
   - Each seller key can set only its **pitch keys** (`description`, `agent-context`, `url`).
-  - The market key can set only the **stats keys** (`callwise.stats`, `callwise.wilson`, `callwise.confidence`, `callwise.asof`, `callwise.proof`, `callwise.payTo`, `agent-endpoint[x402]`, `agent-endpoint[mcp]`).
+  - The market key can set only the **stats keys** (`callwise.stats`, `callwise.wilson`, `callwise.asof`, `callwise.proof`, `callwise.payTo`, `agent-endpoint[x402]`; names set up before 4 Dec 2026 also hold the role for the retired `callwise.confidence` and `agent-endpoint[mcp]`, which are no longer written or read).
   - Prove both rejections on-chain.
 - **Root records:** `agent-context` (markdown: what Callwise is, how to buy, the list of sellers), `url`, `callwise.contract` (`hedera:testnet:<contractId>`, the current escrow) and `callwise.contract.previous` (the escrows it replaced).
 

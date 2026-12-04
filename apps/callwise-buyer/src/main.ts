@@ -16,6 +16,6 @@ async function tick() {
   }
 }
 
-log(`callwise-buyer ${dryRun ? "(dry run) " : ""}every ${CFG.everyMin} min; tradeEdge ${CFG.tradeEdge} HBAR; swap cap ${CFG.swapCapHbar} HBAR; budget ${CFG.budgetHbar} HBAR`);
+log(`callwise-buyer ${dryRun ? "(dry run) " : ""}every ${CFG.everyMin} min; tradeEdge ${CFG.tradeEdge} HBAR; swap ${CFG.swapHbar} HBAR (cap ${CFG.swapCapHbar}); budget ${CFG.budgetHbar} HBAR`);
 await tick();
 if (!once) setInterval(tick, CFG.everyMin * 60_000);

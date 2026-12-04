@@ -405,7 +405,7 @@ export class CallwiseAgent {
   async writeStats(name: string, evm: string, callId?: string, extra: { payTo?: string; x402?: string } = {}) {
     const escrow = this.escrow()!;
     const s = await escrow.sellerStats(evm);
-    const record = sellerRecord(s, { bond: ECON.bond, cover: ECON.cover, proof: this.proof(), unrevealedInMisses: true });
+    const record = sellerRecord(s, { proof: this.proof(), unrevealedInMisses: true });
     try {
       const w = await writeSellerStats(name, record, extra);
       if (!w) return null; // ENS not set up yet: retried on a later tick

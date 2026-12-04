@@ -63,8 +63,25 @@ export function verifyChain(jsons: string[]): { ok: boolean; badAt?: number } {
   return { ok: true };
 }
 
+/**
+ * How a ledger line counts in the P&L. Stored lines only carry `kind` (revenue | cost); two kinds of stored `cost`
+ * line are not costs but money handed back, so they are subtracted from revenue instead:
+ *   - `refund ...`  an x402 payment returned to its payer (the cover failed, or a seller bought its own call)
+ *   - `voidfee ...` the market's fee returned to the buyer of a VOID call
+ */
+export type CountedAs = "revenue" | "negative-revenue" | "cost";
+export const countedAs = (l: Pick<LedgerLine, "kind" | "what">): CountedAs | null => {
+  if (l.kind === "revenue") return "revenue";
+  if (l.kind !== "cost") return null;
+  const key = whatKey(l.what);
+  return key === "refund" || key === "voidfee" ? "negative-revenue" : "cost";
+};
+const whatKey = (what: string) => what.split(/[ :]/)[0];
+
 export type PnL = {
+  /** Revenue net of the negative-revenue lines (payment refunds and returned void fees). */
   revenueTinybar: string;
+  /** Costs only: cover, network fees. Payment refunds and returned void fees are not in here. */
   costTinybar: string;
   netTinybar: string;
   revenueHbar: number;
@@ -72,12 +89,20 @@ export type PnL = {
   netHbar: number;
   outsideRevenueHbar: number;
   houseRevenueHbar: number;
-  /** Refunds, booked as negative revenue (already subtracted from the revenue figures above). */
-  refundedHbar: number;
-  refunds: number;
+  /** x402 payments the market returned to the payer. Negative revenue: already subtracted from revenueHbar. */
+  paymentRefundsHbar: number;
+  /** How many x402 payments were returned. */
+  paymentRefunds: number;
+  /** Market fees returned to buyers of VOID calls. Negative revenue: already subtracted from revenueHbar. */
+  voidFeesReturnedHbar: number;
   outsidePayers: number;
   housePayers: number;
-  byWhat: Record<string, { kind: LedgerKind; count: number; hbar: number }>;
+  /**
+   * Totals per line type. The key is `<stored kind>:<first word of what>`, exactly as the lines are stored;
+   * `countedAs` says how the P&L treats them (`cost:refund` and `cost:voidfee` are `negative-revenue`).
+   * `hbar` is always the positive sum of the lines' amounts.
+   */
+  byWhat: Record<string, { kind: LedgerKind; countedAs: CountedAs; count: number; hbar: number }>;
   lines: number;
 };
 
@@ -103,20 +128,21 @@ export function reclassifyNote(lines: LedgerLine[], house: Set<string>): { input
 }
 
 /**
- * Sum the ledger into a P&L. Refunds (`cost` lines whose `what` starts with "refund") are negative revenue, not
- * costs: a refunded payment adds nothing to revenue and its payer is not counted. Payers are the counterparties
+ * Sum the ledger into a P&L. Refunds and returned void fees (`cost` lines whose `what` starts with "refund" or
+ * "voidfee") are negative revenue, not costs (see `countedAs`): a refunded payment adds nothing to revenue and its
+ * payer is not counted. Payers are the counterparties
  * with more x402 payments than refunds. With `knownHouse`, outside/house uses the current house set.
  */
 export function pnl(lines: LedgerLine[], knownHouse?: Set<string>): PnL {
-  let rev = 0n, cost = 0n, outRev = 0n, houseRev = 0n, refunded = 0n, refunds = 0;
+  let rev = 0n, cost = 0n, outRev = 0n, houseRev = 0n, refunded = 0n, refunds = 0, voidFees = 0n;
   const payers = new Map<string, { n: number; outside: boolean }>();
   const byWhat: PnL["byWhat"] = {};
   for (const line of lines) {
     if (line.kind !== "revenue" && line.kind !== "cost") continue;
     const outside = currentOutside(line, knownHouse);
     const a = BigInt(line.amountTinybar);
-    const key = line.what.split(/[ :]/)[0];
-    const b = (byWhat[`${line.kind}:${key}`] ??= { kind: line.kind, count: 0, hbar: 0 });
+    const key = whatKey(line.what);
+    const b = (byWhat[`${line.kind}:${key}`] ??= { kind: line.kind, countedAs: countedAs(line)!, count: 0, hbar: 0 });
     b.count++;
     b.hbar = Math.round((b.hbar + hbar(a)) * 1e8) / 1e8;
     const cp = line.counterparty.toLowerCase();
@@ -129,6 +155,7 @@ export function pnl(lines: LedgerLine[], knownHouse?: Set<string>): PnL {
     } else if (key === "voidfee") {
       // The market's fee handed back on a VOID call: less revenue, but the buyer still bought (stays a payer).
       rev -= a;
+      voidFees += a;
       if (outside) outRev -= a;
       else houseRev -= a;
     } else if (key === "refund") {
@@ -150,8 +177,9 @@ export function pnl(lines: LedgerLine[], knownHouse?: Set<string>): PnL {
     netHbar: hbar(rev - cost),
     outsideRevenueHbar: hbar(outRev),
     houseRevenueHbar: hbar(houseRev),
-    refundedHbar: hbar(refunded),
-    refunds,
+    paymentRefundsHbar: hbar(refunded),
+    paymentRefunds: refunds,
+    voidFeesReturnedHbar: hbar(voidFees),
     outsidePayers: count(true),
     housePayers: count(false),
     byWhat,

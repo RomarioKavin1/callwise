@@ -15,15 +15,18 @@ const STAMP: Record<Result, { label: string; hint: string; icon: PixelName }> = 
   void: { label: c.void, hint: c.voidHint, icon: "scale" },
 };
 
-/** What moved, per call: HIT pays the seller the covers; MISS refunds covers plus bonds; VOID refunds covers (v2: the full price). */
-function amount(s: Settlement) {
-  const cover = s.coverHbar * s.buyers;
+/**
+ * What moved, per call. HIT: the seller is paid the covers (cover x buyers). MISS: each buyer gets cover + bond
+ * (1.2 ℏ at the house terms). VOID: each buyer gets the full price back on v2 (ids from 1000), the cover only on v1.
+ */
+export function amount(s: Pick<Settlement, "result" | "buyers" | "coverHbar" | "bondHbar" | "priceHbar" | "id"> & { callId?: string }) {
+  const r2 = (x: number) => +x.toFixed(2);
   if (!s.buyers) return c.noBuyers;
-  if (s.result === "hit") return c.hitAmt(+cover.toFixed(2));
-  if (s.result === "miss") return c.missAmt(+cover.toFixed(2));
+  if (s.result === "hit") return c.hitAmt(r2(s.coverHbar * s.buyers));
+  if (s.result === "miss") return c.missAmt(r2(s.coverHbar + s.bondHbar), s.buyers);
   // v2 calls (ids from 1000): the market hands its fee back too, so the buyer gets the full price back.
-  if (Number(s.callId ?? s.id) >= 1000) return c.voidFullAmt(+(s.priceHbar * s.buyers).toFixed(2));
-  return c.voidAmt(+cover.toFixed(2));
+  if (Number(s.callId ?? s.id) >= 1000) return c.voidFullAmt(r2(s.priceHbar * s.buyers));
+  return c.voidAmt(r2(s.coverHbar * s.buyers));
 }
 
 export function Receipts({ settlements }: { settlements: Sourced<Settlement[]> }) {

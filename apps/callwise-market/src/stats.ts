@@ -1,4 +1,4 @@
-// Seller track-record maths: Wilson lower bound and implied confidence.
+// Seller track-record maths: the Wilson lower bound and the record written to ENS.
 
 /** Wilson score interval lower bound for `hits` out of `n` (z = 1.96 for 95 %). 0 when n = 0. */
 export function wilsonLower(hits: number, n: number, z = 1.96): number {
@@ -9,12 +9,6 @@ export function wilsonLower(hits: number, n: number, z = 1.96): number {
   const centre = p + z2 / (2 * n);
   const margin = z * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n));
   return Math.max(0, (centre - margin) / (1 + z2 / n));
-}
-
-/** Implied confidence of a call: bond / (bond + cover). */
-export function impliedConfidence(bond: bigint, cover: bigint): number {
-  const d = bond + cover;
-  return d === 0n ? 0 : Number((bond * 10_000n) / d) / 10_000;
 }
 
 export type OnchainSellerStats = { posted: bigint; hits: bigint; misses: bigint; voids: bigint; unrevealed: bigint; earned: bigint; slashed: bigint };
@@ -28,7 +22,6 @@ export type SellerStatsRecord = {
   settled: number;
   hitRate: number;
   wilson: number;
-  confidence: number;
   asof: number;
   proof: string;
 };
@@ -37,7 +30,7 @@ export type SellerStatsRecord = {
  * Stats written to ENS for one seller. A never-revealed call is a MISS (spec); `unrevealedInMisses` says whether the
  * contract already counts unrevealed calls inside `misses` (then they are not added again).
  */
-export function sellerRecord(s: OnchainSellerStats, opts: { bond: bigint; cover: bigint; proof: string; asof?: number; unrevealedInMisses?: boolean }): SellerStatsRecord {
+export function sellerRecord(s: OnchainSellerStats, opts: { proof: string; asof?: number; unrevealedInMisses?: boolean }): SellerStatsRecord {
   const hits = Number(s.hits);
   const misses = Number(s.misses) + (opts.unrevealedInMisses ? 0 : Number(s.unrevealed));
   const n = hits + misses;
@@ -51,7 +44,6 @@ export function sellerRecord(s: OnchainSellerStats, opts: { bond: bigint; cover:
     settled: n,
     hitRate: n ? r4(hits / n) : 0,
     wilson: r4(wilsonLower(hits, n)),
-    confidence: impliedConfidence(opts.bond, opts.cover),
     asof: opts.asof ?? Math.floor(Date.now() / 1000),
     proof: opts.proof,
   };

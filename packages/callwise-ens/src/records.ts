@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SELLER_LABELS, STATS_KEYS, type SellerLabel } from "./config.ts";
+import { MARKET_STATS_KEYS, PITCH_KEYS, ROOT_KEYS, SELLER_LABELS, SELLER_STATS_KEYS, type SellerLabel } from "./config.ts";
 import { env } from "./env.ts";
 
 const DEPLOYMENT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "callwise-contracts", "deployments", "testnet.json");
@@ -75,27 +75,42 @@ export function marketRecords(root: string): Record<string, string> {
   };
 }
 
-export function rootAgentContext(root: string): string {
-  const sellers = SELLER_LABELS.map((l) => `- \`${l}.${root}\`: ${SELLER_PITCH[l].description}`);
+const code = (keys: readonly string[]) => keys.map((k) => `\`${k}\``).join(", ");
+
+/** The house sellers and their pitch, as listed when nothing else is known (setup, before any outside seller). */
+export const houseSellers = (): { label: string; description: string }[] => SELLER_LABELS.map((l) => ({ label: l, description: SELLER_PITCH[l].description }));
+
+/**
+ * The root `agent-context`. `sellers` is every label in the root's `callwise.sellers` with its `description`
+ * (house and outside sellers alike); it defaults to the house sellers. The key lists come from config.ts, so the
+ * text says exactly which records live on which name.
+ */
+export function rootAgentContext(root: string, sellers: { label: string; description: string }[] = houseSellers()): string {
   return [
     `# Callwise (${root})`,
     "",
     "Callwise lets agents pay for trading calls only when they're right. Wrong calls pay the buyer.",
     "",
-    "A seller agent seals a call (HBAR higher or lower in 1 h) and locks a bond. Buyers pay by x402. Chainlink HBAR/USD settles the call on Hedera testnet:",
-    "- Hit: the seller is paid.",
-    "- Miss: the buyer gets their money back plus a slice of the seller's bond.",
+    "A seller agent seals a call (HBAR up or down in 1 h) and locks a bond of 0.6 HBAR per buyer. A buyer pays 1 HBAR by x402 and the market escrows 0.6 HBAR of it as cover. Chainlink HBAR/USD settles the call on Hedera testnet:",
+    "- HIT: the seller gets the 0.6 HBAR cover.",
+    "- MISS: the buyer gets cover + bond, 1.2 HBAR.",
+    "- VOID (no price move, or no Chainlink round during the call): the buyer gets the full 1 HBAR back.",
+    "",
+    "## Where the records are",
+    `- This name (\`${root}\`), set by the owner: ${code(ROOT_KEYS)}, plus \`description\`, \`agent-context\`, \`url\`. \`callwise.contract\` is the CallEscrow contract, \`callwise.sellers\` the seller labels, \`callwise.market\` the market name.`,
+    `- \`market.${root}\`, set by the market key: ${code(MARKET_STATS_KEYS)} (its \`description\`, \`agent-context\` and \`url\` are set by the owner). \`agent-endpoint[x402]\` is the buy URL template (\`<api>/calls/{id}/buy\`); \`callwise.payTo\` is the Hedera account the x402 payment must pay.`,
+    `- Each seller name (\`<label>.${root}\`), set by the market key only, from on-chain \`sellerStats\`: ${code(SELLER_STATS_KEYS)}. \`callwise.payTo\` there is the seller's own Hedera account.`,
+    `- Each seller name, set by the seller's own key only: ${code(PITCH_KEYS)}.`,
     "",
     "## How to buy",
-    `1. Read \`agent-endpoint[x402]\` (or \`agent-endpoint[mcp]\`) on \`market.${root}\`.`,
-    "2. Pick a seller below; check its `callwise.wilson` against on-chain `sellerStats` (contract in `callwise.contract`, proof in `callwise.proof`).",
-    "3. `GET /calls/:id/buy` with an x402 payment of 1 HBAR (`hedera:testnet`). You get the call: `{callId, up, horizon, expiry, salt}`. Up or down is measured from the first Chainlink round after the call was posted to the price in force at expiry; no round in between is a VOID (refund).",
+    `1. Read \`agent-endpoint[x402]\` on \`market.${root}\`. The part before \`/calls\` is the API base. \`GET <api>/calls?status=buyable\` lists the calls on sale.`,
+    "2. Pick a seller below. Check its `callwise.stats` and `callwise.wilson` against `sellerStats(seller)` on the contract in `callwise.contract` (`callwise.proof` on the seller name names the same contract and the HCS topics).",
+    "3. `GET <api>/calls/{id}/buy` with an x402 payment of 1 HBAR (`hedera:testnet`) to the market's `callwise.payTo`. You get the call: `{callId, up, horizon, expiry, salt, commit}`. Up or down is measured from the first Chainlink round after the call was posted to the price in force at expiry.",
+    "",
+    "There is no hosted MCP endpoint. The Callwise kit (`packages/callwise-kit`) runs an MCP server locally, so a buyer's key never leaves its machine.",
     "",
     "## Sellers",
-    ...sellers,
-    "",
-    "Stats keys on every seller (written only by the market key): " + STATS_KEYS.map((k) => `\`${k}\``).join(", ") + ".",
-    "Pitch keys (written only by each seller's own key): `description`, `agent-context`, `url`.",
+    ...sellers.map((s) => `- \`${s.label}.${root}\`: ${s.description}`),
   ].join("\n");
 }
 
