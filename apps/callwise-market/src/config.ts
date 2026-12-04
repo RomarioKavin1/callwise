@@ -64,6 +64,8 @@ export function houseSet(env: NodeJS.ProcessEnv = process.env): Set<string> {
       if (v) s.add(v.toLowerCase());
     }
   }
+  // Network fees are a cost, not a counterparty: never label them "outside".
+  s.add("hedera-network-fees");
   // Other accounts we control (the deployer/operator, spike and test buyers), comma-separated ids or EVM addresses.
   for (const v of (env.CALLWISE_HOUSE_ACCOUNTS ?? "").split(",")) if (v.trim()) s.add(v.trim().toLowerCase());
   return s;
