@@ -10,8 +10,10 @@ export type CallRec = {
   seller: string; // EVM address, lower-case
   sellerName?: string; // "momo" | "newsy" for house sellers
   commit: string;
-  up?: boolean; // house only; private until revealed
-  salt?: string; // house only; private until revealed
+  up?: boolean; // house, or sealed by an outside seller; private until revealed
+  salt?: string; // house, or sealed by an outside seller; private until revealed
+  sealed?: boolean; // an outside seller handed us (up, salt) via POST /calls/:id/seal
+  sealedAt?: number;
   why?: string;
   horizon: number;
   postedAt: number;
@@ -44,6 +46,20 @@ export type CallRec = {
 /** A seller's call between "salt chosen" and "postCall confirmed". Lets a restart adopt the on-chain call. */
 export type PendingPost = { seller: string; sellerName: string; up: boolean; salt: string; commit: string; horizon: number; why: string; at: number; demo?: boolean; tx?: string };
 
+/** An outside seller registered through `POST /sellers/register` (ENS `<label>.<root>`). */
+export type OutsideSeller = {
+  label: string;
+  evm: string; // lower-case
+  name: string;
+  description: string;
+  status: "pending" | "done" | "failed";
+  at: number;
+  account?: string; // Hedera account id, when the mirror knows the EVM address
+  txs: Record<string, string>;
+  statsTx?: string;
+  error?: string;
+};
+
 export type LedgerRow = { json: string; seq?: number; consensus?: string };
 export type FeeItem = { kind: "sdk" | "evm"; id: string; what: string; at: number; tries?: number };
 export type OutboxItem = { topic: "calls" | "ledger"; json: string; ledgerN?: number };
@@ -59,9 +75,10 @@ export type State = {
   outbox: OutboxItem[];
   fees: FeeItem[];
   syncedCallCount: number;
+  outsideSellers: Record<string, OutsideSeller>;
 };
 
-export const emptyState = (): State => ({ v: 1, ledger: [], calls: {}, pending: [], payments: {}, sellers: {}, outbox: [], fees: [], syncedCallCount: 0 });
+export const emptyState = (): State => ({ v: 1, ledger: [], calls: {}, pending: [], payments: {}, sellers: {}, outbox: [], fees: [], syncedCallCount: 0, outsideSellers: {} });
 
 export class Store {
   readonly path: string | null;

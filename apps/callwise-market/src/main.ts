@@ -1,5 +1,5 @@
 // Callwise market agent: API on :8790 + house sellers + the settle loop (every CALLWISE_TICK_S, default 60 s).
-import { DATA_DIR, DEMO, HORIZON_S, TICK_S, log } from "./config.ts";
+import { DATA_DIR, DEMO, HORIZON_S, TICK_S, log, publicX402 } from "./config.ts";
 import { CallwiseAgent } from "./agent.ts";
 import { startApi } from "./api.ts";
 import { Store } from "./store.ts";
@@ -16,9 +16,8 @@ void publishEndpoints();
  * resolving ENS alone. Writes only when the record differs (the quick-tunnel URL changes on redeploy).
  */
 async function publishEndpoints() {
-  const base = process.env.CALLWISE_PUBLIC_URL?.replace(/\/$/, "");
-  if (!base) return log("ens: CALLWISE_PUBLIC_URL unset, endpoints not published");
-  const x402 = `${base}/calls/{id}/buy`;
+  const x402 = publicX402();
+  if (!x402) return log("ens: CALLWISE_PUBLIC_URL unset, endpoints not published");
   try {
     const cw = await readCallwise();
     if (!cw) return log("ens: not configured, endpoints not published");

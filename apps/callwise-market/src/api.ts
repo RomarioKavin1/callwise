@@ -1,4 +1,5 @@
 // Market API on :8790. Read-only endpoints are free with CORS; `GET /calls/:id/buy` is x402 (1 HBAR to the market).
+// Outside sellers: `POST /calls/:id/seal` (hand the market a call's secret) and `POST /sellers/register` (ENS name).
 // The x402 flow is driven by hand (not the express middleware, which settles *after* the handler): we verify,
 // settle, and only then escrow the cover, so the market never covers a payment that did not settle.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -10,6 +11,7 @@ import { SELLER_NAMES } from "./agent.ts";
 import { latestRound } from "./escrow.ts";
 import { ensReady, readCallwise } from "./ens.ts";
 import { verifyChain } from "./ledger.ts";
+import { hasSecret, isBuyable, isRejection, termsProblem } from "./outside.ts";
 import { payerFromPaymentResponse } from "./payer.ts";
 import { sellerRecord } from "./stats.ts";
 import type { CallRec } from "./store.ts";
@@ -24,7 +26,7 @@ function send(res: ServerResponse, code: number, body: unknown, headers: Record<
   res.writeHead(code, {
     "content-type": "application/json",
     "access-control-allow-origin": ORIGIN,
-    "access-control-allow-methods": "GET,OPTIONS",
+    "access-control-allow-methods": "GET,POST,OPTIONS",
     "access-control-allow-headers": "content-type,payment-signature,x-payment",
     "access-control-expose-headers": "payment-required,payment-response",
     "cache-control": "no-store",
@@ -52,16 +54,23 @@ export function callStatus(c: CallRec, t = nowS()): "open" | "closed" | "expired
   return "open";
 }
 
-/** Public view of a call. The direction is shown only once it is revealed on-chain (never the salt). */
-export function callView(c: CallRec, root: string | null, px: number | null) {
+/**
+ * Public view of a call. The direction is shown only once it is revealed on-chain (never the salt).
+ * `outsideLabel` is the ENS label of a registered outside seller. `buyable`: open, a free slot, and the market
+ * holds the secret (house, or sealed by its outside seller) with standard terms.
+ */
+export function callView(c: CallRec, root: string | null, px: number | null, outsideLabel?: string) {
   const priceUsd = px ? Math.round(Number(ECON.price) / 1e8 * px * 10_000) / 10_000 : null;
+  const label = c.sellerName ?? outsideLabel;
+  const status = callStatus(c);
   return {
     id: c.id,
-    seller: c.sellerName ?? c.seller,
+    seller: label ?? c.seller,
     sellerEvm: c.seller,
-    sellerEns: c.sellerName && root ? `${c.sellerName}.${root}` : null,
+    sellerEns: label && root ? `${label}.${root}` : null,
     house: Boolean(c.sellerName),
-    status: callStatus(c),
+    status,
+    buyable: isBuyable(c, status),
     commit: c.commit,
     horizon: c.horizon,
     postedAt: c.postedAt,
@@ -87,6 +96,29 @@ export function callView(c: CallRec, root: string | null, px: number | null) {
     revealAt: iso(c.expiry),
     sealTx: c.postTx,
   };
+}
+
+/** Read a small JSON request body (max 8 KB). */
+export function readJson(req: IncomingMessage, max = 8192): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    let n = 0;
+    const chunks: Buffer[] = [];
+    req.on("data", (c: Buffer) => {
+      n += c.length;
+      if (n > max) {
+        reject(new Error("body too large"));
+        req.destroy();
+      } else chunks.push(c);
+    });
+    req.on("end", () => {
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8") || "null"));
+      } catch {
+        reject(new Error("body must be JSON"));
+      }
+    });
+    req.on("error", reject);
+  });
 }
 
 /** Minimal node:http adapter for the x402 HTTP resource server. */
@@ -136,6 +168,10 @@ export function startApi(agent: CallwiseAgent, port = PORT): Server {
     if (status !== "open") return send(res, 409, { error: `call is ${status}` });
     if (nowS() > c.buyDeadline - 20) return send(res, 409, { error: "buy window closing" });
     if (c.buyers.length + (inflight.get(id) ?? 0) >= c.maxBuyers) return send(res, 409, { error: "call is full" });
+    // Never take payment for a call whose direction we can't hand over (an outside seller that has not sealed).
+    if (!hasSecret(c)) return send(res, 409, { error: "seller has not sealed this call with the market" });
+    const terms = c.sellerName ? null : termsProblem(c);
+    if (terms) return send(res, 409, { error: `call has non-standard terms: ${terms}` });
 
     const ctx = { adapter: adapter(req, url), path: url.pathname, method: "GET", paymentHeader: (req.headers["payment-signature"] || req.headers["x-payment"]) as string | undefined };
     await x402.init();
@@ -176,7 +212,7 @@ export function startApi(agent: CallwiseAgent, port = PORT): Server {
           paymentTx: out.paymentTx,
           payer: pay.payer,
           payerEvm: out.payerEvm,
-          seller: call.sellerName ?? call.seller,
+          seller: call.sellerName ?? agent.outsideLabel(call.seller) ?? call.seller,
           demo: Boolean(call.demo),
           links: { cover: evmLink(out.coverTx), calls: hashscanTopic(agent.topics()?.calls ?? ""), contract: hashscanContract(agent.escrow()!.contractId) },
           terms: "HIT: the seller keeps your cover. MISS: you get cover + bond (1.6 HBAR) back on-chain. VOID: cover refunded.",
@@ -220,6 +256,34 @@ export function startApi(agent: CallwiseAgent, port = PORT): Server {
         recent,
       });
     }
+    // Registered outside sellers: same shape, from on-chain stats and their ENS pitch.
+    for (const o of Object.values(agent.store.state.outsideSellers ?? {})) {
+      if (o.status !== "done") continue;
+      const onchain = escrow ? await escrow.sellerStats(o.evm) : null;
+      const rec = onchain ? sellerRecord(onchain, { bond: ECON.bond, cover: ECON.cover, proof: agent.proof(), unrevealedInMisses: true }) : null;
+      const e = ens?.sellers?.find((s: { label: string }) => s.label === o.label) ?? null;
+      const recent = Object.values(agent.store.state.calls)
+        .filter((c) => c.seller === o.evm && c.settled && c.outcome !== "void")
+        .sort((x, y) => (x.settledAt ?? 0) - (y.settledAt ?? 0))
+        .slice(-8)
+        .map((c) => (c.outcome === "hit" ? "paid" : "refunded"));
+      out.push({
+        name: o.label,
+        ens: root ? `${o.label}.${root}` : o.label,
+        account: o.account ?? null,
+        evm: o.evm,
+        house: false,
+        strategy: e?.description || o.description,
+        onchain: rec,
+        ensRecords: e ? { wilson: e.wilson, stats: e.stats, confidence: e.confidence, asof: e.asof, proof: e.proof, description: e.description } : null,
+        hitRate: rec?.hitRate ?? 0,
+        settled: rec?.settled ?? 0,
+        wilson: rec?.wilson ?? 0,
+        priceUsd: px ? Math.round(px * 10_000) / 10_000 : null,
+        priceHbar: Number(ECON.price) / 1e8,
+        recent,
+      });
+    }
     return { root, items: out };
   }
 
@@ -244,7 +308,7 @@ export function startApi(agent: CallwiseAgent, port = PORT): Server {
       hitRate: settled.length ? Math.round((hitsN / settled.length) * 10_000) / 10_000 : 0,
       paidUsd: toUsd(covered("hit") * Number(ECON.cover) / 1e8),
       refundedUsd: toUsd(covered("miss") * Number(ECON.cover + ECON.bond) / 1e8),
-      sellers: SELLER_NAMES.length,
+      sellers: SELLER_NAMES.length + Object.values(agent.store.state.outsideSellers ?? {}).filter((o) => o.status === "done").length,
       note: "Market P&L from its own ledger (HBAR). Sepolia gas for ENS writes is testnet ETH and is not booked.",
     };
   }
@@ -263,11 +327,52 @@ export function startApi(agent: CallwiseAgent, port = PORT): Server {
     };
   }
 
+  /** `POST /calls/:id/seal` and `POST /sellers/register` (JSON bodies, see outside.ts). */
+  async function post(req: IncomingMessage, res: ServerResponse, path: string) {
+    const seal = path.match(/^\/calls\/(\d+)\/seal$/);
+    if (!seal && path !== "/sellers/register") return send(res, 404, { error: "not found" });
+    let body: unknown;
+    try {
+      body = await readJson(req);
+    } catch (e) {
+      return send(res, 400, { error: (e as Error).message });
+    }
+    if (seal) {
+      const r = await agent.seal(seal[1], body);
+      return isRejection(r) ? send(res, r.status, { error: r.error }) : send(res, 200, r);
+    }
+    const r = await agent.registerOutside(body);
+    if (isRejection(r)) return send(res, r.status, { error: r.error });
+    // ENS takes a few Sepolia blocks; answer within ~60 s, else 202 and let the caller poll.
+    const o = await Promise.race([r.started, new Promise<null>((ok) => setTimeout(() => ok(null), 60_000).unref())]);
+    if (!o) return send(res, 202, { ...registration(r.label), status: "pending", poll: `/sellers/register/${r.label}` });
+    return send(res, o.status === "done" ? 200 : 502, registration(r.label));
+  }
+
+  /** Public view of a registration (no secrets in it). */
+  function registration(label: string) {
+    const o = agent.store.state.outsideSellers?.[label];
+    if (!o) return null;
+    return { label: o.label, name: o.name, evm: o.evm, account: o.account ?? null, status: o.status, error: o.error, txs: o.txs, statsTx: o.statsTx ?? null, links: Object.fromEntries(Object.entries(o.txs).map(([k, h]) => [k, `https://sepolia.etherscan.io/tx/${h}`])) };
+  }
+
   const server = createServer((req, res) => {
     const url = new URL(req.url || "/", "http://x");
     const path = url.pathname.replace(/\/+$/, "") || "/";
     if (req.method === "OPTIONS") return send(res, 204, {});
-    if (req.method !== "GET") return send(res, 405, { error: "GET only" });
+    if (req.method === "POST") {
+      post(req, res, path).catch((e) => {
+        log(`api POST ${path}: ${(e as Error).message.slice(0, 200)}`);
+        if (!res.headersSent) send(res, 500, { error: "internal" });
+      });
+      return;
+    }
+    if (req.method !== "GET") return send(res, 405, { error: "GET or POST only" });
+    const reg = path.match(/^\/sellers\/register\/([a-z0-9-]+)$/);
+    if (reg) {
+      const r = registration(reg[1]);
+      return r ? send(res, 200, r) : send(res, 404, { error: "no registration for that label" });
+    }
     const done = (p: Promise<unknown>) => p.then((b) => send(res, 200, b)).catch((e) => (log(`api ${path}: ${(e as Error).message.slice(0, 160)}`), send(res, 500, { error: "internal" })));
     const m = path.match(/^\/calls\/(\d+)\/buy$/);
     if (m) {
@@ -291,7 +396,7 @@ export function startApi(agent: CallwiseAgent, port = PORT): Server {
           const items = all
             .filter((c) => (want === "settled" ? c.settled : want === "open" ? !c.settled : true))
             .slice(0, 200)
-            .map((c) => callView(c, root, px))
+            .map((c) => callView(c, root, px, agent.outsideLabel(c.seller)))
             .map((v) =>
               path === "/settlements"
                 ? { ...v, callId: v.id, outcome: v.outcome === "hit" ? "paid" : "refunded", result: v.outcome, amountUsd: v.priceUsd !== null ? v.priceUsd * v.buyers : null, settledAt: v.settledAt ? iso(v.settledAt) : null, txId: v.links.settle }
@@ -303,7 +408,7 @@ export function startApi(agent: CallwiseAgent, port = PORT): Server {
     }
     if (path === "/calls/" + path.split("/")[2] && /^\/calls\/\d+$/.test(path)) {
       const c = agent.store.state.calls[path.split("/")[2]];
-      return c ? done(hbarUsd().then(async (px) => callView(c, await ensReady(), px))) : send(res, 404, { error: "unknown call" });
+      return c ? done(hbarUsd().then(async (px) => callView(c, await ensReady(), px, agent.outsideLabel(c.seller)))) : send(res, 404, { error: "unknown call" });
     }
     send(res, 404, { error: "not found" });
   });

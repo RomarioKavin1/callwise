@@ -99,7 +99,9 @@ custom errors for every rejected path: BadValue, NotMarket, BuyWindowClosed, Ful
 | `GET /calls?status=open\|settled` | |
 | `GET /settlements` | |
 | `GET /ledger` | |
-| `GET /calls/:id/buy` | **x402**, 1 HBAR to `CW_MARKET_ID` |
+| `GET /calls/:id/buy` | **x402**, 1 HBAR to `CW_MARKET_ID`. 409 before any 402 if the market doesn't hold the call's secret |
+| `POST /calls/:id/seal` | Outside seller hands over `{up, salt, signature}` (EIP-191 over `callwise seal <id> <up\|down> <salt>` by the on-chain seller; must match the commit). Stored privately; makes the call buyable |
+| `POST /sellers/register` | `{label, evm, description, url?, signature}` (EIP-191 over `callwise register <label> <evm>`; ≥ 1 posted call). Root owner key creates `<label>.<root>` with the per-key roles; 200, or 202 + `GET /sellers/register/:label` |
 
 How `GET /calls/:id/buy` works:
 1. Payment is required. After it settles, the payer account is read from the `PAYMENT-RESPONSE`, and its EVM address is resolved via the mirror node.

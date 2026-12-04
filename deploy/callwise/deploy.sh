@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Sync the source to OCI_ARM_1:~/callwise and (re)start the market agent + tunnel.
 # The remote .env is a whitelist: the CW_* keys the market needs (market, momo, newsy Hedera keys; the market's
-# Sepolia key for ENS stats), SEPOLIA_RPC, CALLWISE_ENS and ANTHROPIC_API_KEY. Never HEDERA_OPERATOR_KEY,
-# SEPOLIA_OWNER_KEY, the buyer key or the sellers' Sepolia keys.
+# Sepolia key for ENS stats), SEPOLIA_RPC, CALLWISE_ENS, ANTHROPIC_API_KEY, and SEPOLIA_OWNER_KEY (the ENS root
+# owner, testnet only: `POST /sellers/register` uses it to create outside sellers' subnames and grant their roles).
+# Never HEDERA_OPERATOR_KEY, the buyer key or the sellers' Sepolia keys.
 set -euo pipefail
 HOST=${CALLWISE_HOST:-OCI_ARM_1}
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -13,8 +14,8 @@ rsync -az --delete \
   "$ROOT/" "$HOST:callwise/app/"
 scp -q "$ROOT/deploy/callwise/docker-compose.yml" "$ROOT/deploy/callwise/docker-compose.buyer.yml" "$HOST:callwise/"
 # Remote .env: whitelist of keys, values never printed.
-grep -E '^(HEDERA_NETWORK|CW_MARKET_ID|CW_MARKET_KEY|CW_MARKET_EVM|CW_MOMO_ID|CW_MOMO_KEY|CW_MOMO_EVM|CW_NEWSY_ID|CW_NEWSY_KEY|CW_NEWSY_EVM|CW_BUYER_ID|CW_BUYER_EVM|CW_MARKET_SEPOLIA_KEY|CW_MARKET_SEPOLIA_ADDR|SEPOLIA_RPC|CALLWISE_ENS|ANTHROPIC_API_KEY|CALLWISE_[A-Z_]+)=' "$ROOT/.env" \
-  | grep -vE '^(HEDERA_OPERATOR_KEY|SEPOLIA_OWNER_KEY)=' \
+grep -E '^(HEDERA_NETWORK|CW_MARKET_ID|CW_MARKET_KEY|CW_MARKET_EVM|CW_MOMO_ID|CW_MOMO_KEY|CW_MOMO_EVM|CW_NEWSY_ID|CW_NEWSY_KEY|CW_NEWSY_EVM|CW_BUYER_ID|CW_BUYER_EVM|CW_MARKET_SEPOLIA_KEY|CW_MARKET_SEPOLIA_ADDR|SEPOLIA_OWNER_KEY|SEPOLIA_RPC|CALLWISE_ENS|ANTHROPIC_API_KEY|CALLWISE_[A-Z_]+)=' "$ROOT/.env" \
+  | grep -vE '^(HEDERA_OPERATOR_KEY)=' \
   | ssh "$HOST" 'umask 077 && cat > ~/callwise/.env'
 # Seed state once (topics + the ledger hash chain stay linear); never overwrite the host's newer state.
 if [ -f "$ROOT/apps/callwise-market/.state/state.json" ] && ssh "$HOST" '[ ! -f ~/callwise/data/state.json ]'; then
