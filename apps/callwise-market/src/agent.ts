@@ -4,11 +4,12 @@
 // after each step (salts are stored before postCall is sent, so a crash can't lose a reveal).
 import { randomBytes } from "node:crypto";
 import { hexlify, type Signer, Wallet } from "ethers";
-import { AUTOPOST, DEMO, ECON, HORIZON_S, OUTSIDE_REVEAL_BACKSTOP_S, POST_INTERVAL_S, SETTLE_BACKSTOP_S, SETTLE_GRACE_S, agent, houseSet, log, publicX402, type Agent } from "./config.ts";
+import { AUTOPOST, DEMO, ECON, HORIZON_S, MIN_HORIZON_S, OUTSIDE_REVEAL_BACKSTOP_S, POST_INTERVAL_S, REVEAL_GRACE_S, SETTLE_BACKSTOP_S, SETTLE_GRACE_S, agent, houseSet, log, publicX402, type Agent } from "./config.ts";
 import { Books, Mutex } from "./market.ts";
-import { Escrow, getRound, latestRound, loadDeployment, recentPrices, revertName, type ChainCall } from "./escrow.ts";
+import { Escrow, getRound, latestRound, loadDeployment, loadDeploymentV1, recentPrices, revertName, type ChainCall } from "./escrow.ts";
 import { Hedera, evmTxFee, mirror, provider, sdkKey, sdkTxFee } from "./hedera.ts";
-import { chooseSettle } from "./settlePath.ts";
+import { planSettle, startRoundSoFar } from "./settlePath.ts";
+import { chooseSettle } from "./settlePathV1.ts";
 import { commitOf, momo, newsy } from "./strategy.ts";
 import { proofString, sellerRecord } from "./stats.ts";
 import { Store, type CallRec, type OutsideSeller } from "./store.ts";
@@ -34,7 +35,9 @@ export class CallwiseAgent {
   readonly marketMutex = new Mutex();
   readonly sellers: Record<SellerName, Seller>;
   private escrowCache: Escrow | null = null;
+  private escrowV1Cache: Escrow | null | undefined;
   private ticking = false;
+  private ensRefreshAt = 0;
 
   constructor(readonly store: Store) {
     this.market = agent("MARKET");
@@ -45,7 +48,7 @@ export class CallwiseAgent {
     this.sellers = { momo: mk(agent("MOMO")), newsy: mk(agent("NEWSY")) };
   }
 
-  /** The escrow once packages/callwise-contracts is deployed (re-checked until it appears). */
+  /** The current escrow (CallEscrow v2) once packages/callwise-contracts is deployed (re-checked until it appears). */
   escrow(): Escrow | null {
     if (this.escrowCache) return this.escrowCache;
     const d = loadDeployment();
@@ -54,6 +57,14 @@ export class CallwiseAgent {
       this.escrowCache = new Escrow(d);
     }
     return this.escrowCache;
+  }
+  /** The first escrow (v1, call ids below 1000): history, and settling the v1 calls still open at the cut-over. */
+  escrowV1(): Escrow | null {
+    if (this.escrowV1Cache === undefined) {
+      const d = loadDeploymentV1();
+      this.escrowV1Cache = d && d.address.toLowerCase() !== this.escrow()?.address.toLowerCase() ? new Escrow(d) : null;
+    }
+    return this.escrowV1Cache;
   }
   listingFee(): bigint {
     const lf = this.escrow()?.deployment.listingFee;
@@ -90,6 +101,7 @@ export class CallwiseAgent {
     const escrow = this.escrow();
     if (!escrow) throw new Error("contract not deployed yet");
     const s = this.sellers[name];
+    if (HORIZON_S < MIN_HORIZON_S) throw new Error(`CallEscrow v2 needs a horizon of at least ${MIN_HORIZON_S} s (CALLWISE_DEMO_HORIZON is ${HORIZON_S})`);
     return s.mutex.run(async () => {
       const prices = await recentPrices(ROUNDS);
       const { up, why } = STRATEGY[name](prices);
@@ -113,14 +125,20 @@ export class CallwiseAgent {
     });
   }
 
-  /** Record a call seen on-chain (ours or anyone's). Books the listing fee once and announces house posts. */
-  private async adopt(cc: ChainCall): Promise<CallRec> {
+  /**
+   * Record a call seen on-chain (ours or anyone's). Books the listing fee once and announces house posts.
+   * `v` is the contract it lives on. A v2 call has no start price yet: it is the first feed round after posting.
+   */
+  private async adopt(cc: ChainCall, v: 1 | 2 = 2): Promise<CallRec> {
     const id = cc.id.toString();
+    // v1 snapshots the start at posting; v2 sets it at settlement (0 until then, and for a VOID with no round).
+    const start = v === 1 || cc.startRound !== 0n ? { startPrice: cc.startPrice.toString(), startRound: cc.startRound.toString() } : {};
     const pend = this.store.state.pending.find((p) => p.commit.toLowerCase() === cc.commit.toLowerCase() && p.seller === cc.seller);
     const rec = this.store.update((st) => {
       const existing = st.calls[id];
       const r: CallRec = existing ?? {
         id,
+        v,
         seller: cc.seller,
         commit: cc.commit,
         horizon: cc.horizon,
@@ -128,8 +146,7 @@ export class CallwiseAgent {
         expiry: cc.expiry,
         buyDeadline: cc.buyDeadline,
         revealDeadline: cc.revealDeadline,
-        startPrice: cc.startPrice.toString(),
-        startRound: cc.startRound.toString(),
+        ...start,
         coverPerBuyer: cc.coverPerBuyer.toString(),
         bondPerBuyer: cc.bondPerBuyer.toString(),
         maxBuyers: cc.maxBuyers,
@@ -139,7 +156,7 @@ export class CallwiseAgent {
       const houseName = SELLER_NAMES.find((n) => this.sellers[n].agent.evm === cc.seller);
       if (houseName && !r.sellerName) r.sellerName = houseName;
       if (cc.outcome !== "open" && !r.settled) {
-        Object.assign(r, { settled: true, outcome: cc.outcome, endPrice: cc.endPrice.toString(), endRound: cc.endRound.toString(), revealed: cc.revealed, up: cc.revealed ? cc.up : r.up, settledAt: now() });
+        Object.assign(r, { settled: true, outcome: cc.outcome, ...start, endPrice: cc.endPrice.toString(), endRound: cc.endRound.toString(), revealed: cc.revealed, up: cc.revealed ? cc.up : r.up, settledAt: now() });
       }
       if (pend) {
         Object.assign(r, { sellerName: pend.sellerName, up: pend.up, salt: pend.salt, why: pend.why, postTx: pend.tx, demo: pend.demo });
@@ -153,27 +170,89 @@ export class CallwiseAgent {
       this.store.update((st) => (st.calls[id].listingBooked = true));
     }
     if (!rec.hcs.post) {
-      this.books.announce({ t: "post", callId: id, seller: rec.sellerName ?? cc.seller, commit: cc.commit, horizon: cc.horizon, expiry: cc.expiry, startPrice: cc.startPrice.toString(), tx: rec.postTx ?? null });
+      this.books.announce({ t: "post", callId: id, seller: rec.sellerName ?? cc.seller, commit: cc.commit, horizon: cc.horizon, expiry: cc.expiry, startPrice: rec.startPrice ?? null, tx: rec.postTx ?? null });
       this.store.update((st) => (st.calls[id].hcs.post = true));
     }
     return this.store.state.calls[id];
   }
 
-  /** Pick up calls posted since the last sync (also adopts a house call whose post crashed before it was saved). */
+  /**
+   * Pick up calls posted on the current contract (v2) since the last sync (also adopts a house call whose post
+   * crashed before it was saved).
+   *
+   * Cut-over from v1: the first time this runs against v2 with a store that has v1 history, every call already in
+   * the store is marked v1, the v1 contract is read one last time (so a v1 call posted while the market was down is
+   * not lost), and v1 is frozen: nothing new is taken from it. v1 calls stay in the store as history, and the ones
+   * still open are settled on the v1 contract by `settleOne`.
+   */
   async sync(): Promise<void> {
     const escrow = this.escrow();
     if (!escrow) return;
-    const count = Number(await escrow.callCount());
-    for (let i = this.store.state.syncedCallCount; i < count; i++) {
+    if (!this.store.state.v1Frozen) {
+      this.store.update((st) => {
+        for (const r of Object.values(st.calls)) r.v ??= 1;
+      });
+      const v1 = this.escrowV1();
+      if (v1 && this.store.state.syncedCallCount > 0) {
+        const count = Number(await v1.callCount());
+        for (let i = this.store.state.syncedCallCount; i < count; i++) {
+          await this.adopt(await v1.getCall(BigInt(i)), 1);
+          this.store.update((st) => (st.syncedCallCount = i + 1));
+        }
+        const open = Object.values(this.store.state.calls).filter((r) => r.v === 1 && !r.settled).length;
+        log(`cut-over to CallEscrow v2 ${escrow.contractId}: ${count} v1 calls kept as history, ${open} still open (settled on v1 ${v1.contractId})`);
+      }
+      this.store.update((st) => (st.v1Frozen = true));
+    }
+    const next = Number(await escrow.nextCallId());
+    for (let i = this.store.state.syncedNextId ?? Number(escrow.firstCallId); i < next; i++) {
       const cc = await escrow.getCall(BigInt(i));
       const known = this.store.state.calls[String(i)];
-      if (!known || !known.listingBooked || !known.hcs.post || !known.sellerName || (!known.settled && cc.outcome !== "open")) await this.adopt(cc);
-      this.store.update((st) => (st.syncedCallCount = i + 1));
+      if (!known || !known.listingBooked || !known.hcs.post || !known.sellerName || (!known.settled && cc.outcome !== "open")) await this.adopt(cc, 2);
+      this.store.update((st) => (st.syncedNextId = i + 1));
     }
     // A pending post older than 10 min with no matching call never landed: drop it.
     this.store.update((st) => {
       st.pending = st.pending.filter((p) => now() - p.at < 600);
     });
+  }
+
+  /**
+   * Show a running v2 call's start price as soon as the feed prints its first round after posting. Display only:
+   * the contract proves the start round at settlement, and the settled record takes its values from the chain.
+   */
+  async fillStartPrices(): Promise<void> {
+    const open = Object.values(this.store.state.calls).filter((r) => r.v !== 1 && !r.settled && !r.startRound);
+    if (!open.length) return;
+    const latest = await latestRound();
+    for (const r of open) {
+      const s = await startRoundSoFar(r.postedAt, latest, getRound);
+      if (!s || s.answer === undefined) continue;
+      this.store.update((st) => Object.assign(st.calls[r.id], { startPrice: s.answer!.toString(), startRound: s.roundId.toString() }));
+    }
+  }
+
+  /**
+   * After the cut-over, rewrite every seller's ENS stats (and `callwise.proof`) from the v2 contract once, so ENS
+   * does not keep showing a v1 record next to a v2 proof. Retried at most every 10 min until each name is written.
+   */
+  async refreshEnsStats(): Promise<void> {
+    const escrow = this.escrow();
+    const st = this.store.state;
+    if (!escrow || !st.v1Frozen || !(st.syncedCallCount > 0) || Date.now() < this.ensRefreshAt) return;
+    const done = st.ensStatsFor?.[escrow.contractId] ?? [];
+    const todo: [string, string][] = [
+      ...SELLER_NAMES.map((n): [string, string] => [n, this.sellers[n].agent.evm]),
+      ...Object.values(st.outsideSellers ?? {}).filter((o) => o.status === "done").map((o): [string, string] => [o.label, o.evm]),
+    ].filter(([label]) => !done.includes(label));
+    for (const [label, evm] of todo) {
+      const w = await this.writeStats(label, evm);
+      if (!w) {
+        this.ensRefreshAt = Date.now() + 600_000;
+        return;
+      }
+      this.store.update((s) => ((s.ensStatsFor ??= {})[escrow.contractId] = [...(s.ensStatsFor[escrow.contractId] ?? []), label]));
+    }
   }
 
   async autopost(): Promise<void> {
@@ -198,9 +277,23 @@ export class CallwiseAgent {
 
   // ---------------------------------------------------------------- settle loop
 
-  /** Reveal, settle and publish one call. Safe to call repeatedly. */
+  /**
+   * Reveal, settle and publish one call. Safe to call repeatedly.
+   *
+   * v2 rules (v1 calls left open at the cut-over keep the v1 rules and the v1 settle path, on the v1 contract):
+   *  - Reveal only from expiry on (the contract reverts earlier). A house seller reveals its own call on the first
+   *    tick past expiry; the market reveals a sealed outside call with buyers about a minute later if its seller
+   *    has not.
+   *  - Settle as soon as the call is revealed and the end round (the price in force at expiry) is provable, with
+   *    `settle(id, startRound, endRound)`; `settle(id, 0, endRound)` when no round landed during the call (VOID).
+   *  - Policy: the market sends a settle (or a backstop reveal) only for a house call or a call with buyers. An
+   *    outside call nobody bought is its seller's job: the seller is the one paid on a HIT. Its outcome is still
+   *    recorded here once the seller settles it.
+   */
   async settleOne(rec: CallRec): Promise<void> {
-    const escrow = this.escrow()!;
+    const v1 = rec.v === 1;
+    const escrow = v1 ? this.escrowV1() : this.escrow();
+    if (!escrow) return;
     const id = BigInt(rec.id);
     let cc = await escrow.getCall(id);
     const t = now();
@@ -209,7 +302,7 @@ export class CallwiseAgent {
       //    House calls: the house seller reveals (its gas). Sealed outside calls: the seller should reveal; if it
       //    hasn't OUTSIDE_REVEAL_BACKSTOP_S after expiry and buyers are in, the market reveals with the sealed salt
       //    (market gas, booked) so the buyers aren't hostage to an offline seller.
-      if (!cc.revealed && rec.salt !== undefined && rec.up !== undefined && t >= cc.expiry && t < cc.revealDeadline) {
+      if (!cc.revealed && rec.salt !== undefined && rec.up !== undefined && t >= cc.expiry + (v1 ? 0 : REVEAL_GRACE_S) && t < cc.revealDeadline) {
         const s = rec.sellerName ? this.sellers[rec.sellerName as SellerName] : null;
         const backstop = !s && rec.sealed && cc.buyers.length > 0 && t >= cc.expiry + OUTSIDE_REVEAL_BACKSTOP_S;
         if (s || backstop) {
@@ -237,27 +330,45 @@ export class CallwiseAgent {
       // 2. settle, about 10 s past expiry (hashio's block time lags)
       if (t < cc.expiry + SETTLE_GRACE_S) return;
       if (!cc.revealed && t < cc.revealDeadline) return; // the seller may still reveal
-      let path: "settle" | "settleAtLatest";
-      let roundId: bigint | null = null;
-      if (!cc.revealed) path = "settleAtLatest"; // unrevealed past the deadline: MISS, no feed check
-      else {
-        const latest = await latestRound();
-        const ch = await chooseSettle(cc.expiry, t, latest, getRound, SETTLE_GRACE_S);
-        if (ch.kind === "wait") return;
-        path = ch.kind === "round" ? "settle" : "settleAtLatest";
-        roundId = ch.kind === "round" ? ch.roundId : null;
+      const seller = rec.sellerName ? this.sellers[rec.sellerName as SellerName] : undefined;
+      // v2 settlement policy: no house seller and no buyers -> the seller settles its own call.
+      if (!v1 && !seller && cc.buyers.length === 0) return;
+      let send: (signer: Signer) => Promise<string>;
+      let path: string;
+      if (v1) {
+        // v1: the first round at/after expiry, or the latest round when the feed has not moved since expiry.
+        let roundId: bigint | null = null;
+        if (cc.revealed) {
+          const ch = await chooseSettle(cc.expiry, t, await latestRound(), getRound, SETTLE_GRACE_S);
+          if (ch.kind === "wait") return;
+          roundId = ch.kind === "round" ? ch.roundId : null;
+        } // else unrevealed past the deadline: MISS, no feed check
+        path = roundId !== null ? `v1 settle(${roundId})` : "v1 settleAtLatest";
+        send = (signer) => (roundId !== null ? escrow.settleV1(signer, id, roundId) : escrow.settleAtLatestV1(signer, id));
+      } else if (!cc.revealed) {
+        path = "settle(0,0) unrevealed"; // past the reveal deadline: MISS, the rounds are ignored
+        send = (signer) => escrow.settle(signer, id, 0n, 0n);
+      } else {
+        const plan = await planSettle(cc, t, await latestRound(), getRound, SETTLE_GRACE_S);
+        if (plan.kind === "wait") return;
+        if (plan.kind === "stuck") {
+          log(`call #${rec.id} cannot be settled yet: ${plan.reason}`);
+          return;
+        }
+        const startRound = plan.kind === "price" ? plan.startRound : 0n;
+        path = plan.kind === "price" ? `settle(${startRound},${plan.endRound})` : `settle(0,${plan.endRound}) no round during the call`;
+        send = (signer) => escrow.settle(signer, id, startRound, plan.endRound);
       }
       // Settling is permissionless. A house seller settles its own calls and pays the gas (it is the party paid on a
-      // HIT). The market settles only as a backstop: a call with no house seller (e.g. an outside seller's call our
-      // buyers are in), or a house call still open SETTLE_BACKSTOP_S after expiry. Only market-paid gas is booked.
-      const seller = rec.sellerName ? this.sellers[rec.sellerName as SellerName] : undefined;
+      // HIT). The market settles a call with buyers that has no house seller, or a house call still open
+      // SETTLE_BACKSTOP_S after expiry. Only market-paid gas is booked.
       const bySeller = !!seller && t < cc.expiry + SETTLE_BACKSTOP_S;
       const signer = bySeller ? seller!.signer : this.marketSigner;
       const mutex = bySeller ? seller!.mutex : this.marketMutex;
       try {
-        const hash = await mutex.run(() => (path === "settle" ? escrow.settle(signer, id, roundId!) : escrow.settleAtLatest(signer, id)));
+        const hash = await mutex.run(() => send(signer));
         if (!bySeller) this.books.trackFee("evm", hash, "gas");
-        this.store.update((st) => Object.assign(st.calls[rec.id], { settleTx: hash, settlePath: path + (roundId !== null ? `(${roundId})` : "") }));
+        this.store.update((st) => Object.assign(st.calls[rec.id], { settleTx: hash, settlePath: path }));
       } catch (e) {
         const why = revertName(e, escrow.iface);
         if (!why.startsWith("AlreadySettled")) {
@@ -270,18 +381,23 @@ export class CallwiseAgent {
     }
     // 3. record the outcome, mirror to HCS, write ENS stats (each step once)
     if (!this.store.state.calls[rec.id].settled) {
+      // v2 proves the start round at settlement: take it from the chain (none for a VOID with no round, or no reveal).
+      const start = v1 ? {} : { startPrice: cc.startRound !== 0n ? cc.startPrice.toString() : undefined, startRound: cc.startRound !== 0n ? cc.startRound.toString() : undefined };
       this.store.update((st) =>
-        Object.assign(st.calls[rec.id], { settled: true, outcome: cc.outcome, endPrice: cc.endPrice.toString(), endRound: cc.endRound.toString(), settledAt: now(), up: cc.revealed ? cc.up : rec.up, revealed: cc.revealed }),
+        Object.assign(st.calls[rec.id], { settled: true, outcome: cc.outcome, ...start, endPrice: cc.endPrice.toString(), endRound: cc.endRound.toString(), settledAt: now(), up: cc.revealed ? cc.up : rec.up, revealed: cc.revealed }),
       );
-      log(`call #${rec.id} settled: ${cc.outcome.toUpperCase()} (${rec.startPrice} -> ${cc.endPrice})`);
+      log(`call #${rec.id} settled: ${cc.outcome.toUpperCase()} (${this.store.state.calls[rec.id].startPrice ?? "no start round"} -> ${cc.endPrice})`);
     }
     const r = this.store.state.calls[rec.id];
     if (!r.hcs.settle) {
-      this.books.announce({ t: "settle", callId: r.id, seller: r.sellerName ?? r.seller, up: cc.revealed ? cc.up : null, outcome: cc.outcome, startPrice: r.startPrice, endPrice: cc.endPrice.toString(), buyers: cc.buyers.length, tx: r.settleTx ?? null });
+      this.books.announce({ t: "settle", callId: r.id, seller: r.sellerName ?? r.seller, up: cc.revealed ? cc.up : null, outcome: cc.outcome, startPrice: r.startPrice ?? null, endPrice: cc.endPrice.toString(), buyers: cc.buyers.length, tx: r.settleTx ?? null });
       this.store.update((st) => (st.calls[rec.id].hcs.settle = true));
     }
     const label = this.statsLabel(r);
-    if (label && !r.statsWritten) await this.writeStats(label, r.seller, rec.id);
+    if (!label || r.statsWritten) return;
+    // ENS mirrors the current contract's record. A v1 call settled after the cut-over changes nothing there.
+    if (v1 && this.escrow()?.version === 2) this.store.update((st) => (st.calls[rec.id].statsWritten = true));
+    else await this.writeStats(label, r.seller, rec.id);
   }
 
   /** Write a seller's on-chain stats to its ENS subname (market key; stats keys only). House or registered outside. */
@@ -301,15 +417,22 @@ export class CallwiseAgent {
     }
   }
 
-  /** Withdraw listing fees from the contract once they reach 1 HBAR (moving our own money: gas only). */
+  /**
+   * Withdraw listing fees from the contract once they reach 1 HBAR (moving our own money: gas only). After the
+   * cut-over, whatever v1 still holds (0.3 HBAR or more) is collected once its last call has settled.
+   */
   async withdrawFees(): Promise<void> {
     const escrow = this.escrow();
     if (!escrow) return;
-    const fees = await escrow.marketFees();
-    if (fees < 100_000_000n) return;
-    const hash = await this.marketMutex.run(() => escrow.withdrawMarketFees(this.marketSigner));
-    this.books.trackFee("evm", hash, "gas");
-    log(`withdrew ${Number(fees) / 1e8} HBAR of listing fees (${hash})`);
+    const v1 = this.store.state.v1Frozen && !Object.values(this.store.state.calls).some((r) => r.v === 1 && !r.settled) ? this.escrowV1() : null;
+    for (const [e, min] of [[escrow, 100_000_000n], [v1, 30_000_000n]] as const) {
+      if (!e) continue;
+      const fees = await e.marketFees();
+      if (fees < min) continue;
+      const hash = await this.marketMutex.run(() => e.withdrawMarketFees(this.marketSigner));
+      this.books.trackFee("evm", hash, "gas");
+      log(`withdrew ${Number(fees) / 1e8} HBAR of listing fees from ${e.contractId} (${hash})`);
+    }
   }
 
   // ---------------------------------------------------------------- outside sellers
@@ -334,7 +457,7 @@ export class CallwiseAgent {
     if (!/^\d{1,9}$/.test(callId)) return { status: 400, error: "bad call id" };
     const b = parseSealBody(body);
     if (isRejection(b)) return b;
-    if (BigInt(callId) >= (await escrow.callCount())) return { status: 404, error: "unknown call" };
+    if (!(await escrow.exists(BigInt(callId)))) return { status: 404, error: "unknown call" };
     const cc = await escrow.getCall(BigInt(callId));
     const bad = verifySeal(callId, b, cc);
     if (bad) return bad;
@@ -429,15 +552,22 @@ export class CallwiseAgent {
     return { label: reg.label, started };
   }
 
+  /** The contract a call id lives on (by the store's record; an unknown id is on the current contract). */
+  private escrowOfCall(id: bigint): Escrow {
+    const e = this.store.state.calls[id.toString()]?.v === 1 ? this.escrowV1() : this.escrow();
+    if (!e) throw new Error("contract not deployed yet");
+    return e;
+  }
+
   buyDeps(): BuyDeps {
     return {
       books: this.books,
       store: this.store,
       resolveEvm: (id) => resolveEvm(id, TESTNET.mirror),
-      cover: (id, buyerEvm, cover) => this.marketMutex.run(() => this.escrow()!.cover(this.marketSigner, id, buyerEvm, cover)),
+      cover: (id, buyerEvm, cover) => this.marketMutex.run(() => this.escrowOfCall(id).cover(this.marketSigner, id, buyerEvm, cover)),
       refund: (to, tinybar) => this.marketMutex.run(() => this.hedera.transfer(to, tinybar)),
       trackFee: (kind, id, what) => this.books.trackFee(kind, id, what),
-      isBuyer: async (id, evm) => (await this.escrow()!.getCall(id)).buyers.includes(evm.toLowerCase()),
+      isBuyer: async (id, evm) => (await this.escrowOfCall(id).getCall(id)).buyers.includes(evm.toLowerCase()),
     };
   }
 
@@ -462,13 +592,24 @@ export class CallwiseAgent {
       await step("sync", () => this.sync());
       await step("autopost", () => this.autopost());
       if (this.escrow()) {
+        await step("start prices", () => this.fillStartPrices());
         const mine = (r: CallRec) => !r.settled || !r.hcs.settle || (this.statsLabel(r) && !r.statsWritten);
         for (const r of Object.values(this.store.state.calls)) {
           if (!mine(r)) continue;
-          // outside call we have no stake in (a registered outside seller's calls are followed for its ENS stats)
-          if (!r.sellerName && !r.buyers.length && !this.outsideLabel(r.seller) && now() < r.revealDeadline) continue;
+          if (!r.sellerName && !r.buyers.length) {
+            if (r.v === 1) {
+              // v1: an outside call we have no stake in (a registered seller's calls are followed for its ENS stats)
+              if (!this.outsideLabel(r.seller) && now() < r.revealDeadline) continue;
+            } else {
+              // v2: an outside call nobody bought is settled by its seller. Just look for its outcome: not while it
+              // runs, every tick for a day after its reveal deadline, then once an hour.
+              if (now() < r.expiry) continue;
+              if (now() > r.revealDeadline + 86_400 && Math.floor(now() / 60) % 60 !== Number(r.id) % 60) continue;
+            }
+          }
           await step(`settle #${r.id}`, () => this.settleOne(r));
         }
+        await step("ens cut-over", () => this.refreshEnsStats());
       }
       await step("refunds", () => retryRefunds(this.buyDeps()));
       await step("withdraw", () => this.withdrawFees());

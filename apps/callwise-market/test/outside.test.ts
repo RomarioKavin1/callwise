@@ -71,7 +71,7 @@ describe("CallwiseAgent.seal (fake chain)", () => {
     const store = new Store(null);
     const self = {
       store,
-      escrow: () => ({ callCount: async () => 4n, getCall: async () => chainCall }),
+      escrow: () => ({ exists: async (id: bigint) => id < 4n, getCall: async () => chainCall }),
       adopt: async () => {
         store.state.calls["3"] = rec("3", { commit: chainCall.commit });
       },
@@ -218,7 +218,8 @@ describe("market reveal backstop for sealed outside calls", () => {
     expect(f.store.state.calls["5"].revealTx).toBe("0xreveal");
   });
   it("waits during the seller's grace, and never reveals before expiry or for a call nobody bought", async () => {
-    for (const o of [{ expiredAgo: 60, buyers: 1 }, { expiredAgo: -60, buyers: 1 }, { expiredAgo: 400, buyers: 0 }]) {
+    // v2: the seller's grace is about a minute (OUTSIDE_REVEAL_BACKSTOP_S), and reveal reverts before expiry anyway
+    for (const o of [{ expiredAgo: 30, buyers: 1 }, { expiredAgo: -60, buyers: 1 }, { expiredAgo: 400, buyers: 0 }]) {
       const f = fake({ ...o, sealed: true });
       await f.run();
       expect(f.reveals).toEqual([]);

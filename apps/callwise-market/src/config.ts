@@ -31,6 +31,10 @@ export const ECON = {
   maxBuyers: 3,
 };
 
+/** CallEscrow v2 rejects a shorter horizon (MIN_HORIZON). A DEMO horizon below it cannot be posted. */
+export const MIN_HORIZON_S = 1800;
+/** No market tx is ever sent with a gas limit above this (settle uses ~0.3M; Hedera bills >= 80 % of the limit). */
+export const GAS_CAP = BigInt(process.env.CALLWISE_GAS_CAP || 1_500_000);
 export const DEMO_HORIZON_S = Number(process.env.CALLWISE_DEMO_HORIZON || 0) || 0;
 export const DEMO = DEMO_HORIZON_S > 0;
 export const HORIZON_S = DEMO ? DEMO_HORIZON_S : 3600;
@@ -40,10 +44,13 @@ export const SETTLE_GRACE_S = 10;
 /** After this long past expiry the market settles a house call itself (backstop). */
 export const SETTLE_BACKSTOP_S = Number(process.env.CALLWISE_SETTLE_BACKSTOP_S || 600);
 /**
- * After this long past expiry the market reveals an outside seller's sealed call itself (when the call has buyers
- * and the seller has not revealed). Gives the seller first go; must stay well inside the 30 min reveal grace.
+ * v2 reveals only work from expiry on. House calls are revealed on the first tick REVEAL_GRACE_S past expiry
+ * (hashio's block time lags wall-clock). After OUTSIDE_REVEAL_BACKSTOP_S past expiry the market reveals an outside
+ * seller's sealed call itself (when the call has buyers and the seller has not revealed): the seller gets first go
+ * for about a minute, and the reveal stays well inside the 30 min grace.
  */
-export const OUTSIDE_REVEAL_BACKSTOP_S = Math.min(Number(process.env.CALLWISE_REVEAL_BACKSTOP_S || 300), 1500);
+export const REVEAL_GRACE_S = 10;
+export const OUTSIDE_REVEAL_BACKSTOP_S = Math.min(Number(process.env.CALLWISE_REVEAL_BACKSTOP_S || 60), 1500);
 export const PORT = Number(process.env.CALLWISE_PORT || 8790);
 export const DATA_DIR = process.env.CALLWISE_DATA_DIR || join(APP_DIR, ".state");
 export const AUTOPOST = (process.env.CALLWISE_AUTOPOST ?? "1") !== "0";

@@ -61,7 +61,8 @@ export function callStatus(c: CallRec, t = nowS()): "open" | "closed" | "expired
  * `outsideLabel` is the ENS label of a registered outside seller. `buyable`: open, a free slot, and the market
  * holds the secret (house, or sealed by its outside seller) with standard terms.
  */
-export function callView(c: CallRec, root: string | null, px: number | null, outsideLabel?: string) {
+export function callView(c: CallRec, root: string | null, px: number | null, outsideLabel?: string, contracts: { v1?: string | null; v2?: string | null } = {}) {
+  const version = c.v === 1 ? "v1" : "v2";
   const priceUsd = px ? Math.round(Number(ECON.price) / 1e8 * px * 10_000) / 10_000 : null;
   const label = c.sellerName ?? outsideLabel;
   const status = callStatus(c);
@@ -79,8 +80,14 @@ export function callView(c: CallRec, root: string | null, px: number | null, out
     buyDeadline: c.buyDeadline,
     expiry: c.expiry,
     revealDeadline: c.revealDeadline,
-    startPrice: c.startPrice,
+    // v2: the start price is the first Chainlink round after posting, so it is null until the feed prints one
+    // (and stays null for a call that settles VOID with no round, or as a MISS for not being revealed).
+    startPrice: c.startPrice ?? null,
+    startRound: c.startRound ?? null,
     startPriceUsd: c.startPrice ? Number(c.startPrice) / 1e8 : null,
+    // which CallEscrow the call lives on: v1 calls (ids below 1000) are history on the first contract
+    contractVersion: version,
+    contractId: contracts[version] ?? null,
     priceHbar: Number(ECON.price) / 1e8,
     coverHbar: Number(c.coverPerBuyer) / 1e8,
     bondHbar: Number(c.bondPerBuyer) / 1e8,
@@ -88,7 +95,7 @@ export function callView(c: CallRec, root: string | null, px: number | null, out
     buyerAccounts: c.buyers.map((b) => b.account),
     maxBuyers: c.maxBuyers,
     ...(c.revealed || c.settled ? { up: c.up ?? null } : {}),
-    ...(c.settled ? { outcome: c.outcome, endPrice: c.endPrice, endPriceUsd: c.endPrice ? Number(c.endPrice) / 1e8 : null, settledAt: c.settledAt, settlePath: c.settlePath } : {}),
+    ...(c.settled ? { outcome: c.outcome, endPrice: c.endPrice, endRound: c.endRound ?? null, endPriceUsd: c.endPrice ? Number(c.endPrice) / 1e8 : null, settledAt: c.settledAt, settlePath: c.settlePath } : {}),
     demo: Boolean(c.demo),
     links: { post: evmLink(c.postTx), reveal: evmLink(c.revealTx), settle: evmLink(c.settleTx), ens: c.ensTx ? `https://sepolia.etherscan.io/tx/${c.ensTx}` : null },
     // fields the callwise-web board reads
@@ -167,6 +174,7 @@ export function startApi(agent: CallwiseAgent, port = PORT): Server {
     if (!agent.escrow()) return send(res, 503, { error: "contract not deployed yet" });
     if (!c) return send(res, 404, { error: "unknown call" });
     const status = callStatus(c);
+    if (c.v === 1) return send(res, 409, { error: "call is on the retired v1 contract; buy a call with id 1000 or above" });
     if (status !== "open") return send(res, 409, { error: `call is ${status}` });
     if (nowS() > c.buyDeadline - 20) return send(res, 409, { error: "buy window closing" });
     if (c.buyers.length + (inflight.get(id) ?? 0) >= c.maxBuyers) return send(res, 409, { error: "call is full" });
@@ -208,7 +216,9 @@ export function startApi(agent: CallwiseAgent, port = PORT): Server {
           direction: call.up ? "up" : "down",
           horizon: call.horizon,
           expiry: call.expiry,
-          startPrice: call.startPrice,
+          // v2: the first Chainlink round after posting. null if the feed has not printed one yet.
+          startPrice: call.startPrice ?? null,
+          startRound: call.startRound ?? null,
           startPriceUsd: call.startPrice ? Number(call.startPrice) / 1e8 : null,
           coverTx: out.coverTx,
           paymentTx: out.paymentTx,
@@ -217,7 +227,7 @@ export function startApi(agent: CallwiseAgent, port = PORT): Server {
           seller: call.sellerName ?? agent.outsideLabel(call.seller) ?? call.seller,
           demo: Boolean(call.demo),
           links: { cover: evmLink(out.coverTx), calls: hashscanTopic(agent.topics()?.calls ?? ""), contract: hashscanContract(agent.escrow()!.contractId) },
-          terms: `HIT: the seller keeps your ${Number(call.coverPerBuyer) / 1e8} HBAR cover. MISS: you get cover + bond (${Number(BigInt(call.coverPerBuyer) + BigInt(call.bondPerBuyer)) / 1e8} HBAR) back on-chain. VOID: cover refunded.`,
+          terms: `Up or down from the first Chainlink round after posting to the price in force at expiry. HIT: the seller keeps your ${Number(call.coverPerBuyer) / 1e8} HBAR cover. MISS: you get cover + bond (${Number(BigInt(call.coverPerBuyer) + BigInt(call.bondPerBuyer)) / 1e8} HBAR) back on-chain. VOID (equal prices, or no round during the call): cover refunded.`,
           // Verify before the reveal: keccak256(abi.encode(sellerEvm, up, salt)) must equal getCall(callId).commit on `contract`.
           salt: call.salt ?? null,
           commit: call.commit,
@@ -232,6 +242,9 @@ export function startApi(agent: CallwiseAgent, port = PORT): Server {
       inflight.set(id, (inflight.get(id) ?? 1) - 1);
     }
   }
+
+  /** Contract ids by version, for the call views. `escrowV1` is absent on a stub agent (tests). */
+  const contractIds = () => ({ v2: agent.escrow()?.contractId ?? null, v1: agent.escrowV1?.()?.contractId ?? null });
 
   async function sellers() {
     const root = await ensReady();
@@ -313,6 +326,7 @@ export function startApi(agent: CallwiseAgent, port = PORT): Server {
       hbarUsd: px,
       topics: agent.topics(),
       contract: agent.escrow()?.contractId ?? null,
+      previousContracts: contractIds().v1 ? [contractIds().v1] : [],
       // fields the callwise-web board reads
       callsSettled: settled.length,
       hitRate: settled.length ? Math.round((hitsN / settled.length) * 10_000) / 10_000 : 0,
@@ -392,7 +406,7 @@ export function startApi(agent: CallwiseAgent, port = PORT): Server {
       });
       return;
     }
-    if (path === "/health") return send(res, 200, { ok: true, account: agent.market.id, demo: DEMO, horizon: HORIZON_S, contract: agent.escrow()?.contractId ?? null, topics: agent.topics(), now: nowS() });
+    if (path === "/health") return send(res, 200, { ok: true, account: agent.market.id, demo: DEMO, horizon: HORIZON_S, contract: agent.escrow()?.contractId ?? null, contractVersion: agent.escrow()?.version ?? null, previousContracts: contractIds().v1 ? [contractIds().v1] : [], topics: agent.topics(), now: nowS() });
     if (path === "/stats") return done(stats());
     if (path === "/sellers") return done(sellers());
     if (path === "/ledger") return done(Promise.resolve(ledger(url)));
@@ -406,7 +420,7 @@ export function startApi(agent: CallwiseAgent, port = PORT): Server {
           const items = all
             .filter((c) => (want === "settled" ? c.settled : want === "open" ? !c.settled : true))
             .slice(0, 200)
-            .map((c) => callView(c, root, px, agent.outsideLabel(c.seller)))
+            .map((c) => callView(c, root, px, agent.outsideLabel(c.seller), contractIds()))
             .map((v) =>
               path === "/settlements"
                 ? { ...v, callId: v.id, outcome: v.outcome === "hit" ? "paid" : "refunded", result: v.outcome, amountUsd: v.priceUsd !== null ? v.priceUsd * v.buyers : null, settledAt: v.settledAt ? iso(v.settledAt) : null, txId: v.links.settle }
@@ -418,7 +432,7 @@ export function startApi(agent: CallwiseAgent, port = PORT): Server {
     }
     if (path === "/calls/" + path.split("/")[2] && /^\/calls\/\d+$/.test(path)) {
       const c = agent.store.state.calls[path.split("/")[2]];
-      return c ? done(hbarUsd().then(async (px) => callView(c, await ensReady(), px, agent.outsideLabel(c.seller)))) : send(res, 404, { error: "unknown call" });
+      return c ? done(hbarUsd().then(async (px) => callView(c, await ensReady(), px, agent.outsideLabel(c.seller), contractIds()))) : send(res, 404, { error: "unknown call" });
     }
     send(res, 404, { error: "not found" });
   });

@@ -7,6 +7,8 @@ export type Buyer = { account: string; evm: string; paymentTx: string; coverTx?:
 
 export type CallRec = {
   id: string;
+  /** Which CallEscrow the call lives on: 1 = the first contract (ids 0..999, history), 2 = the current one. */
+  v?: 1 | 2;
   seller: string; // EVM address, lower-case
   sellerName?: string; // "momo" | "newsy" for house sellers
   commit: string;
@@ -20,6 +22,7 @@ export type CallRec = {
   expiry: number;
   buyDeadline: number;
   revealDeadline: number;
+  /** v2: unknown until the feed prints its first round after `postedAt` (and never set for a VOID with no round). */
   startPrice?: string;
   startRound?: string;
   coverPerBuyer: string;
@@ -74,8 +77,15 @@ export type State = {
   sellers: Record<string, { nextPostAt: number; lastPostAt?: number }>;
   outbox: OutboxItem[];
   fees: FeeItem[];
+  /** v1 sync cursor (number of v1 calls seen). Frozen once `v1Frozen` is set. */
   syncedCallCount: number;
   outsideSellers: Record<string, OutsideSeller>;
+  /** v2 sync cursor: the next v2 call id to look at (ids start at 1000). */
+  syncedNextId?: number;
+  /** Set at the v2 cut-over, after one last v1 catch-up: v1 is history from here on (open v1 calls still settle). */
+  v1Frozen?: boolean;
+  /** Seller labels whose ENS stats were rewritten from the v2 contract at the cut-over, keyed by contract id. */
+  ensStatsFor?: Record<string, string[]>;
 };
 
 export const emptyState = (): State => ({ v: 1, ledger: [], calls: {}, pending: [], payments: {}, sellers: {}, outbox: [], fees: [], syncedCallCount: 0, outsideSellers: {} });

@@ -1,8 +1,8 @@
-// Live E2E on Hedera testnet (DEMO horizon, default 180 s). Don't run while the deployed service shares this state.
+// Live E2E on Hedera testnet (DEMO horizon, default 1800 s: the shortest CallEscrow v2 accepts, so a run takes ~35 min). Don't run while the deployed service shares this state.
 //   1. momo posts a sealed call   2. CW_BUYER pays 1 HBAR over x402   3. the market covers it
 //   4. reveal + settle             5. ledger: buyer revenue (house) and costs   6. ENS stats (if callwise-ens is ready)
 // Writes apps/callwise-market/E2E.md with HashScan links.
-process.env.CALLWISE_DEMO_HORIZON ||= "180";
+process.env.CALLWISE_DEMO_HORIZON ||= "1800";
 process.env.CALLWISE_AUTOPOST = "0";
 
 const { writeFileSync } = await import("node:fs");
@@ -45,7 +45,7 @@ say(`Market ${agent.market.id}, contract ${escrow.contractId}, topics calls ${to
 
 // 1. momo posts
 const call = await agent.post("momo");
-say(`1. momo posted call #${call.id}: commit ${call.commit.slice(0, 18)}..., expiry ${new Date(call.expiry * 1000).toISOString()}, start price ${Number(call.startPrice) / 1e8} USD`);
+say(`1. momo posted call #${call.id}: commit ${call.commit.slice(0, 18)}..., expiry ${new Date(call.expiry * 1000).toISOString()}, start price: the first Chainlink round after posting`);
 await agent.books.flush();
 
 // 2. CW_BUYER pays over x402
@@ -72,10 +72,10 @@ say(`3. market covered 0.8 HBAR for ${body.payerEvm}: cover tx ${body.coverTx}`)
 while (!store.state.calls[call.id].settled || !store.state.calls[call.id].hcs.settle) {
   await sleep(15_000);
   await agent.tick();
-  if (Date.now() - t0 > 30 * 60_000) throw new Error("not settled in 30 min");
+  if (Date.now() - t0 > 50 * 60_000) throw new Error("not settled in 50 min");
 }
 const c = store.state.calls[call.id];
-say(`4. call #${c.id} revealed ${c.up ? "UP" : "DOWN"} and settled ${c.outcome!.toUpperCase()} via ${c.settlePath} (start ${Number(c.startPrice) / 1e8} -> end ${Number(c.endPrice) / 1e8} USD)`);
+say(`4. call #${c.id} revealed ${c.up ? "UP" : "DOWN"} and settled ${c.outcome!.toUpperCase()} via ${c.settlePath} (start ${c.startPrice ? Number(c.startPrice) / 1e8 : "none: no round during the call"} -> end ${Number(c.endPrice) / 1e8} USD)`);
 
 // 5. let fees reach the mirror, book them, flush the ledger
 await sleep(10_000);
@@ -122,7 +122,7 @@ const md = [
   `| market ${c.settlePath} | ${await link(c.settleTx)} |`,
   c.ensTx ? `| ENS stats (Sepolia) | [${c.ensTx.slice(0, 12)}...](https://sepolia.etherscan.io/tx/${c.ensTx}) |` : `| ENS stats | not written (ENS not ready) |`,
   "",
-  `Outcome: **${c.outcome!.toUpperCase()}** (call ${c.up ? "up" : "down"}, start ${Number(c.startPrice) / 1e8}, end ${Number(c.endPrice) / 1e8}).`,
+  `Outcome: **${c.outcome!.toUpperCase()}** (call ${c.up ? "up" : "down"}, start ${c.startPrice ? Number(c.startPrice) / 1e8 : "none"}, end ${Number(c.endPrice) / 1e8}).`,
   "",
   "## Ledger lines from this run (`callwise-ledger`, hash-chained)",
   "| n | kind | what | HBAR | counterparty | outside | seq |",
