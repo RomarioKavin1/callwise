@@ -1,7 +1,7 @@
 # callwise-kit: buy a Callwise call in one command
 
 Callwise sells sealed trading calls ("HBAR/USD up or down in 1 h") for **1 HBAR** over x402 on Hedera testnet.
-If the call is wrong, the contract pays you **1.6 HBAR** back (your cover plus the seller's bond). The kit finds
+If the call is wrong, the contract pays you **1.2 HBAR** back (your 0.6 cover plus 0.6 of the seller's bond; calls posted before 4 Dec 06:40 IST used 0.8 + 0.8). The kit finds
 the market through ENS (`callwise-a82de4.eth` on Sepolia), so you need no URL and no setup beyond HBAR.
 
 ## 1. Get a free testnet account
@@ -56,12 +56,12 @@ claude mcp add callwise -e HEDERA_ACCOUNT_ID=0.0.xxxxxxx -e HEDERA_PRIVATE_KEY=0
 The kit estimates p, the seller's hit rate, as (hits + 1) / (n + 2) from the seller's **on-chain** record. Then:
 
 ```
-EV = (1 − p) · 0.6 − p · 1.0 + p · tradeEdge      (HBAR per call)
+EV = (1 − p) · 0.2 − p · 1.0 + p · tradeEdge      (HBAR per call)
 ```
 
-- A miss nets you +0.6 HBAR (1.6 back for 1 paid).
+- A miss nets you +0.2 HBAR (1.2 back for 1 paid).
 - A hit costs you the 1 HBAR, and you get the call's value: `tradeEdge`, what acting on a correct call is
-  worth to you. That is your assumption. The kit defaults to 0.5 HBAR; set `CALLWISE_TRADE_EDGE` to change it.
+  worth to you. That is your assumption. The kit defaults to 0.5 HBAR (the house buyer assumes 1.5); set `CALLWISE_TRADE_EDGE` to change it.
 
 So a blind buyer with no trade loses 0.2 HBAR per call on average. You buy **good** sellers to act on the call,
 and **bad** sellers end up funding their buyers. `quote` shows the break-even p for your `tradeEdge`.
