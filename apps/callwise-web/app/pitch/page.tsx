@@ -1,8 +1,8 @@
-// /pitch: twelve slides, a headline and a visual each. Live numbers come from the market API the same way the
+// /pitch: thirteen slides, a headline and a visual each. Live numbers come from the market API the same way the
 // home page reads them (labelled demo data if the API is down).
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Fragment, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Ext, SourceTag } from "@/components/bits";
 import { Cmd } from "@/components/Builders";
 import { Deco } from "@/components/Deco";
@@ -10,6 +10,7 @@ import { FlowLink, StepStrip } from "@/components/flows/StepStrip";
 import { Pixel } from "@/components/Pixel";
 import { Deck } from "@/components/pitch/Deck";
 import { Earn } from "@/components/pitch/Earn";
+import { Money } from "@/components/pitch/Money";
 import { EnsTree } from "@/components/flows/EnsTree";
 import { TopBar } from "@/components/TopBar";
 import { getBoard } from "@/lib/api";
@@ -141,77 +142,77 @@ export default async function Pitch() {
           </p>
         </Slide>
 
-        <Slide n={5} h={p.fresh.h}>
-          <table className="versus">
+        <Slide n={5} h={p.useful.h}>
+          <div className="useful">
+            {p.useful.sides.map((x) => (
+              <div key={x.who} className="tile useful-side">
+                <span className="chip chip--void">{x.tag}</span>
+                <strong className="fx-word">{x.who}</strong>
+                <p className="useful-line">{x.line}</p>
+                <ul className="useful-gets">
+                  {x.gets.map((g) => (
+                    <li key={g}>
+                      <span className="versus-tick" aria-hidden="true">
+                        <Pixel name="check" />
+                      </span>
+                      {g}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+            <div className="tile useful-now">
+              <span className="micro">{p.useful.practical.k}</span>
+              <ul>
+                {p.useful.practical.v.map((v) => (
+                  <li key={v}>{v}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </Slide>
+
+        <Slide n={6} h={p.versus.h}>
+          <table className="versus versus--grid">
             <thead>
               <tr>
                 <th scope="col">
-                  <span className="sr-only">What</span>
+                  <span className="sr-only">Feature</span>
                 </th>
-                <th scope="col">{p.fresh.cols[1]}</th>
-                <th scope="col" className="versus-us">
-                  {p.fresh.cols[2]}
-                </th>
+                {p.versus.cols.map((c, i) => (
+                  <th key={c} scope="col" className={i === p.versus.cols.length - 1 ? "versus-us" : undefined}>
+                    {c}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
-              {p.fresh.rows.map((r) => (
+              {p.versus.rows.map((r) => (
                 <tr key={r.k}>
                   <th scope="row">{r.k}</th>
-                  <td data-col={p.fresh.cols[1]}>{r.them}</td>
-                  <td data-col={p.fresh.cols[2]} className="versus-us">
-                    <span className="versus-tick" aria-hidden="true">
-                      <Pixel name="check" />
-                    </span>
-                    {r.us}
-                  </td>
+                  {r.v.map((m, i) => (
+                    <td key={i} data-col={p.versus.cols[i]} className={`vm vm--${m}${i === r.v.length - 1 ? " versus-us" : ""}`}>
+                      <span aria-hidden="true">{m === "yes" ? "✓" : m === "no" ? "✕" : m === "part" ? "~" : "—"}</span>
+                      <span className="sr-only">{p.versus.marks[m]}</span>
+                    </td>
+                  ))}
                 </tr>
               ))}
             </tbody>
           </table>
-          <p className="slide-cap">{p.fresh.foot}</p>
+          <p className="slide-cap">{p.versus.foot}</p>
         </Slide>
 
-        <Slide n={6} h={p.ways.h}>
-          <ol className="fx fx--ways" aria-label={p.ways.h}>
-            {[p.ways.buy, p.ways.sell, p.ways.name].map((w, i) => (
-              <Fragment key={w.k}>
-              {i === 2 && <FlowLink />}
-              <li className="fx-node">
-                <span className="fx-top">
-                  <span className="fx-n">{pad(i + 1)}</span>
-                  <span className="chip chip--void">{w.tag}</span>
-                </span>
-                <strong className="fx-word">{w.k}</strong>
-                <span className="fx-hint">{w.v}</span>
-              </li>
-              </Fragment>
-            ))}
-          </ol>
+        <Slide n={7} h={p.money.h}>
+          <Money />
         </Slide>
 
-        <Slide n={7} h={p.earn.h}>
+        <Slide n={8} h={p.earn.h}>
           <Earn />
         </Slide>
 
-        <Slide n={8} h={p.ens.h}>
-          <div className="ens-slide">
-            <EnsTree root={root} />
-          <ul className="rails rails--ens">
-            {p.ens.items.map((r) => (
-              <li key={r.k} className="tile rail">
-                <span className="fx-icon">
-                  <Pixel name={r.icon} />
-                </span>
-                <strong className="fx-word">{r.k}</strong>
-                <p>{r.v}</p>
-              </li>
-            ))}
-          </ul>
-          </div>
-        </Slide>
-
         <Slide n={9} h={p.hedera.h}>
+          <p className="slide-sub">{p.hedera.sub}</p>
           <ul className="rails rails--hedera">
             {p.hedera.items.map((r) => (
               <li key={r.k} className="tile rail">
@@ -220,12 +221,31 @@ export default async function Pitch() {
                 </span>
                 <strong className="fx-word">{r.k}</strong>
                 <p>{r.v}</p>
+                <code className="rail-proof">{r.proof}</code>
               </li>
             ))}
           </ul>
+          <p className="slide-cap">{p.hedera.foot}</p>
         </Slide>
 
-        <Slide n={10} h={p.live.h}>
+        <Slide n={10} h={p.ens.h}>
+          <div className="ens-slide">
+            <EnsTree root={root} />
+            <ul className="rails rails--ens">
+              {p.ens.items.map((r) => (
+                <li key={r.k} className="tile rail">
+                  <span className="fx-icon">
+                    <Pixel name={r.icon} />
+                  </span>
+                  <strong className="fx-word">{r.k}</strong>
+                  <p>{r.v}</p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </Slide>
+
+        <Slide n={11} h={p.live.h}>
           {board.stats.source === "demo" && (
             <div className="title-row slide-src">
               <SourceTag source="demo" />
@@ -248,7 +268,7 @@ export default async function Pitch() {
           </ul>
         </Slide>
 
-        <Slide n={11} h={p.agent.h}>
+        <Slide n={12} h={p.agent.h}>
           <div className="agent agent--two">
             {(["buy", "sell"] as const).map((side) => (
               <ol key={side} className="plug-cmds agent-cmds">
@@ -268,7 +288,7 @@ export default async function Pitch() {
           </div>
         </Slide>
 
-        <Slide n={12} className="slide--ask" h={p.ask.h}>
+        <Slide n={13} className="slide--ask" h={p.ask.h}>
           <a href={ensProfile(root)} target="_blank" rel="noreferrer noopener" className="ask-name">
             {root}
           </a>
