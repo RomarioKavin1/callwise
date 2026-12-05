@@ -117,6 +117,12 @@ const ORIGIN = process.env.CALLWISE_CORS_ORIGIN || "*";
 const BUY_PER_IP_PER_MIN = Number(process.env.CALLWISE_BUY_PER_IP_PER_MIN || 10);
 const nowS = () => Math.floor(Date.now() / 1000);
 const iso = (s: number) => new Date(s * 1000).toISOString();
+/** HashScan link for a Hedera transaction id ("0.0.x@secs.nanos" or "0.0.x-secs-nanos"). */
+export function hederaTxLink(id?: string): string | null {
+  if (!id) return null;
+  const m = /^(0\.0\.\d+)[@-](\d+)[.-](\d+)$/.exec(id.trim());
+  return m ? `https://hashscan.io/testnet/transaction/${m[1]}-${m[2]}-${m[3]}` : null;
+}
 const evmLink = (hash?: string | null) => (hash ? `https://hashscan.io/testnet/transaction/${hash}` : null);
 
 function send(res: ServerResponse, code: number, body: unknown, headers: Record<string, string> = {}) {
@@ -205,6 +211,8 @@ export function callView(c: CallRec, root: string | null, px: number | null, out
     bondHbar: Number(c.bondPerBuyer) / 1e8,
     buyers: c.buyers.length,
     buyerAccounts: c.buyers.map((b) => b.account),
+    // public on-chain proofs per buyer: the x402 payment (Hedera tx) and the cover escrowed for it (EVM tx)
+    buyerTxs: c.buyers.map((b) => ({ account: b.account, payment: hederaTxLink(b.paymentTx), cover: evmLink(b.coverTx), at: b.at })),
     maxBuyers: c.maxBuyers,
     ...(c.revealed || c.settled ? { up: c.up ?? null } : {}),
     ...(c.settled ? { outcome: c.outcome, endPrice: c.endPrice, endRound: c.endRound ?? null, endPriceUsd: c.endPrice ? Number(c.endPrice) / 1e8 : null, settledAt: c.settledAt, settlePath: c.settlePath } : {}),
