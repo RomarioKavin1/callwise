@@ -1,57 +1,67 @@
-// /demo?call=<id>: one real call walked through step by step, every step backed by its on-chain proof.
-// Data is read live from the market API (found through ENS) and from the seller's ENS records. Space or → shows the
-// next step (for screen recording); ?all=1 shows every step at once.
+// /demo: one seller posts two opposite calls, one agent buys both. One call is right (the seller is paid), the other is
+// wrong (the buyer is refunded on-chain). Shown as a flow chart; every box links its real testnet transaction.
+// Data: the market API (found through ENS); transactions it didn't record (calls posted from the kit) come from the
+// Hedera mirror node. ?a=<id>&b=<id> picks another pair.
 import type { Metadata } from "next";
 import { TopBar } from "@/components/TopBar";
-import { DemoSteps, type DemoData } from "@/components/demo/DemoSteps";
+import { DemoFlow, type FlowCall } from "@/components/demo/DemoFlow";
 import { apiBase } from "@/lib/api";
 import { ensProfile } from "@/lib/config";
-import { ENS_ROOT, readEns } from "@/lib/ens";
+import { ENS_ROOT } from "@/lib/ens";
 import { ROOT_FALLBACK } from "@/lib/explain";
 
-export const metadata: Metadata = { title: "Callwise live demo: one call, every proof", description: "One real Callwise call on Hedera testnet, from sealed post to x402 buy to Chainlink settlement and ENS record." };
-export const dynamic = "force-dynamic";
+export const metadata: Metadata = {
+  title: "Callwise demo: one right call, one wrong call, every transaction",
+  description: "A seller posts two opposite calls on Hedera testnet; an agent buys both over x402; Chainlink settles them; the wrong one refunds the buyer on-chain.",
+};
+export const revalidate = 60;
 
 const root = ENS_ROOT || ROOT_FALLBACK;
+const PAIR = [process.env.CALLWISE_DEMO_A || "1059", process.env.CALLWISE_DEMO_B || "1060"];
+const MIRROR = "https://testnet.mirrornode.hedera.com/api/v1";
+const REVEALED = "0x833f380d7688e2258c8fdad7b6685c4ab0794a4bed1c53c9e498a8604cb4b666";
+const COVERED = "0xc1132bcc46cad28f7f589cb7aabd7722d5db1a039a21abfcf40d07ce275ca983";
+const tx = (h: string) => `https://hashscan.io/testnet/transaction/${h}`;
 
-/** A call posted straight from the kit has no post link in the market API: find its first contract event on the mirror node. */
-async function postTx(contract: string, id: string, postedAt: number): Promise<string | null> {
+/** The call's contract events from the mirror node, grouped into post / reveal / settle transactions. */
+async function chainTxs(contract: string, id: string, from: number, to: number) {
   const topic = `0x${BigInt(id).toString(16).padStart(64, "0")}`;
-  const url = `https://testnet.mirrornode.hedera.com/api/v1/contracts/${contract}/results/logs?topic1=${topic}&timestamp=gte:${postedAt - 10}&timestamp=lte:${postedAt + 300}&order=asc&limit=1`;
-  const r = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(8000) }).catch(() => null);
-  const log = r?.ok ? ((await r.json()) as { logs?: { transaction_hash?: string }[] }).logs?.[0] : undefined;
-  return log?.transaction_hash ? `https://hashscan.io/testnet/transaction/${log.transaction_hash}` : null;
+  const url = `${MIRROR}/contracts/${contract}/results/logs?topic1=${topic}&timestamp=gte:${from}&timestamp=lte:${to}&order=asc&limit=25`;
+  const r = await fetch(url, { next: { revalidate: 60 }, signal: AbortSignal.timeout(8000) }).catch(() => null);
+  const logs = r?.ok ? (((await r.json()) as { logs?: { transaction_hash: string; topics: string[] }[] }).logs ?? []) : [];
+  const post = logs.find((l) => l.topics[0] !== COVERED && l.topics[0] !== REVEALED)?.transaction_hash;
+  const ri = logs.findIndex((l) => l.topics[0] === REVEALED);
+  const reveal = ri >= 0 ? logs[ri].transaction_hash : undefined;
+  const settle = ri >= 0 ? logs.slice(ri + 1).find((l) => l.transaction_hash !== reveal && l.topics[0] !== COVERED)?.transaction_hash : undefined;
+  return { post: post ? tx(post) : null, reveal: reveal ? tx(reveal) : null, settle: settle ? tx(settle) : null };
 }
 
-export default async function Demo({ searchParams }: { searchParams: Promise<{ call?: string; all?: string }> }) {
-  const sp = await searchParams;
-  const id = (sp.call ?? "").replace(/\D/g, "");
-  const base = await apiBase();
-  let call: DemoData["call"] | null = null;
-  if (id && base) {
-    const r = await fetch(`${base.url}/calls/${id}`, { cache: "no-store", signal: AbortSignal.timeout(8000) }).catch(() => null);
-    if (r?.ok) call = (await r.json()) as DemoData["call"];
+async function load(base: string | undefined, id: string): Promise<FlowCall | null> {
+  if (!base) return null;
+  const r = await fetch(`${base}/calls/${id}`, { next: { revalidate: 30 }, signal: AbortSignal.timeout(8000) }).catch(() => null);
+  if (!r?.ok) return null;
+  const c = (await r.json()) as FlowCall;
+  if (c.contractId && (!c.links.post || !c.links.reveal || !c.links.settle)) {
+    const m = await chainTxs(c.contractId, c.id, c.postedAt - 10, c.expiry + 3 * 3600);
+    c.links = { ...c.links, post: c.links.post ?? m.post, reveal: c.links.reveal ?? m.reveal, settle: c.links.settle ?? m.settle };
   }
-  if (call && !call.links.post && call.contractId) call.links.post = await postTx(call.contractId, call.id, call.postedAt);
-  const ens = await readEns().catch(() => null);
-  const seller = call && ens && "sellers" in ens ? ens.sellers.find((s) => s.name === call!.sellerEns) ?? null : null;
+  return c;
+}
+
+export default async function Demo({ searchParams }: { searchParams: Promise<{ a?: string; b?: string }> }) {
+  const sp = await searchParams;
+  const ids = [sp.a, sp.b].map((v, i) => (v ?? "").replace(/\D/g, "") || PAIR[i]);
+  const base = (await apiBase())?.url;
+  const calls = (await Promise.all(ids.map((id) => load(base, id)))).filter((c): c is FlowCall => !!c);
+  const seller = calls[0]?.sellerEns ?? null;
   return (
     <>
       <TopBar root={root} page="how" source="live" />
       <main className="demo">
-        {call ? (
-          <DemoSteps
-            all={sp.all === "1"}
-            data={{
-              call,
-              root,
-              market: base?.url ?? "",
-              ensRecords: seller?.records ?? null,
-              ensProfile: call.sellerEns ? ensProfile(call.sellerEns) : null,
-            }}
-          />
+        {calls.length === 2 ? (
+          <DemoFlow calls={calls as [FlowCall, FlowCall]} sellerProfile={seller ? ensProfile(seller) : null} />
         ) : (
-          <p className="demo-empty">Add ?call=&lt;id&gt; to walk through a call.</p>
+          <p className="demo-empty">The demo calls couldn&apos;t be read from the market right now. Try again in a minute.</p>
         )}
       </main>
     </>
