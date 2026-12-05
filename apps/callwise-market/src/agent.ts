@@ -27,6 +27,21 @@ const now = () => Math.floor(Date.now() / 1000);
 
 type Seller = { agent: Agent; signer: Signer; mutex: Mutex };
 
+/**
+ * A read right after a write can reach a JSON-RPC node that has not seen the new call yet (it reverts `UnknownCall()`).
+ * Retry a few times before giving up.
+ */
+export async function readWhenIndexed<T>(read: () => Promise<T>, tries = 4, waitMs = Number(process.env.CALLWISE_INDEX_WAIT_MS || 3000)): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return await read();
+    } catch (e) {
+      if (i >= tries || !/UnknownCall/.test(String((e as Error)?.message ?? e))) throw e;
+      await new Promise((r) => setTimeout(r, waitMs));
+    }
+  }
+}
+
 export class CallwiseAgent {
   readonly market: Agent;
   readonly hedera: Hedera;
@@ -116,10 +131,12 @@ export class CallwiseAgent {
         });
         return r;
       });
-      const rec = await this.adopt(await escrow.getCall(id));
+      // The call is on-chain now: schedule the next post before anything else can fail, so a slow read below never
+      // makes the seller post twice (the sync loop adopts the call from chain if this read gives up).
       this.store.update((st) => {
         st.sellers[name] = { lastPostAt: now(), nextPostAt: now() + POST_INTERVAL_S };
       });
+      const rec = await this.adopt(await readWhenIndexed(() => escrow.getCall(id)));
       log(`${name} posted call #${id} (${HORIZON_S}s${DEMO ? ", DEMO" : ""})`);
       return rec;
     });
