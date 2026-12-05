@@ -7,7 +7,7 @@ import { TopBar } from "@/components/TopBar";
 import { DemoFlow, type FlowCall } from "@/components/demo/DemoFlow";
 import { apiBase } from "@/lib/api";
 import { ensProfile } from "@/lib/config";
-import { ENS_ROOT } from "@/lib/ens";
+import { ENS_ROOT, readEns } from "@/lib/ens";
 import { ROOT_FALLBACK } from "@/lib/explain";
 
 export const metadata: Metadata = {
@@ -54,12 +54,15 @@ export default async function Demo({ searchParams }: { searchParams: Promise<{ a
   const base = (await apiBase())?.url;
   const calls = (await Promise.all(ids.map((id) => load(base, id)))).filter((c): c is FlowCall => !!c);
   const seller = calls[0]?.sellerEns ?? null;
+  const ens = seller ? await readEns().catch(() => null) : null;
+  const rec = ens && "sellers" in ens ? ens.sellers.find((x) => x.name === seller)?.records : undefined;
+  const rep = rec ? { stats: rec["callwise.stats"] ?? null, wilson: rec["callwise.wilson"] ?? null } : null;
   return (
     <>
       <TopBar root={root} page="demo" source="live" />
       <main className="demo">
         {calls.length === 2 ? (
-          <DemoFlow calls={calls as [FlowCall, FlowCall]} sellerProfile={seller ? ensProfile(seller) : null} />
+          <DemoFlow calls={calls as [FlowCall, FlowCall]} repUrl={seller ? `${ensProfile(seller)}?tab=records` : null} rep={rep} />
         ) : (
           <p className="demo-empty">The demo calls couldn&apos;t be read from the market right now. Try again in a minute.</p>
         )}

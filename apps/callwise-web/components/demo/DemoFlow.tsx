@@ -83,7 +83,7 @@ function Icon({ name }: { name: IconName }) {
 /** A receipt strip: label, hash, link out. Shows "pending" until the transaction exists. */
 function Tx({ label, href }: { label: string; href: string | null | undefined }) {
   if (!href) return <span className="rx is-pending">{label} · pending</span>;
-  const id = decodeURIComponent(href.split("/").pop() ?? "");
+  const id = decodeURIComponent((href.split("/").pop() ?? "").split("?")[0]);
   return (
     <a className="rx" href={href} target="_blank" rel="noreferrer noopener" onClick={(e) => e.stopPropagation()}>
       <span className="rx-k">{label}</span>
@@ -110,7 +110,7 @@ function Box({ icon, k, children, tone, wide }: { icon: IconName; k: string; chi
 }
 
 /** One call's path, from its sealed post down to its ENS record. */
-function Lane({ c, i, on, onPick }: { c: FlowCall; i: number; on: boolean; onPick: () => void }) {
+function Lane({ c, i, on, onPick, repUrl }: { c: FlowCall; i: number; on: boolean; onPick: () => void; repUrl: string | null }) {
   const buyer = c.buyerTxs?.[0];
   const v = verdict(c);
   const settled = c.status === "settled" && !!v;
@@ -195,12 +195,26 @@ function Lane({ c, i, on, onPick }: { c: FlowCall; i: number; on: boolean; onPic
       <Box icon="ens" k="06 · Score written to ENS">
         <p className="box-s">By the market&apos;s key. The seller can&apos;t edit it.</p>
         <Tx label="ENS write" href={c.links.ens} />
+        {repUrl && <Tx label="reputation" href={repUrl} />}
       </Box>
     </div>
   );
 }
 
-export function DemoFlow({ calls, sellerProfile }: { calls: [FlowCall, FlowCall]; sellerProfile: string | null }) {
+/** callwise.stats (JSON) and callwise.wilson from the seller's ENS records, as one line. */
+function repLine(rep: Rep): string | null {
+  if (!rep?.stats) return null;
+  try {
+    const s = JSON.parse(rep.stats) as { hits?: number; misses?: number; voids?: number };
+    const w = rep.wilson ? ` · score ${Number(rep.wilson).toFixed(2)}` : "";
+    return `${s.hits ?? 0} right · ${s.misses ?? 0} wrong · ${s.voids ?? 0} void${w}`;
+  } catch {
+    return null;
+  }
+}
+type Rep = { stats: string | null; wilson: string | null } | null;
+
+export function DemoFlow({ calls, repUrl, rep }: { calls: [FlowCall, FlowCall]; repUrl: string | null; rep: Rep }) {
   const firstRight = calls.findIndex((c) => c.outcome === "hit");
   const [sel, setSel] = useState(firstRight >= 0 ? firstRight : 0);
   const seller = calls[0].sellerEns ?? short(calls[0].seller);
@@ -239,7 +253,12 @@ export function DemoFlow({ calls, sellerProfile }: { calls: [FlowCall, FlowCall]
           <Box icon="seller" k="Seller agent" wide>
             <p className="box-t">{seller}</p>
             <p className="box-s">Posts both: one UP, one DOWN, same hour</p>
-            {sellerProfile && <Tx label="ENS" href={sellerProfile} />}
+            {repLine(rep) && (
+              <p className="rep">
+                <span>Reputation on ENS</span> {repLine(rep)}
+              </p>
+            )}
+            {repUrl && <Tx label="check reputation" href={repUrl} />}
           </Box>
           <Box icon="pay" k="Buyer agent" wide>
             <p className="box-t">{buyer}</p>
@@ -251,7 +270,7 @@ export function DemoFlow({ calls, sellerProfile }: { calls: [FlowCall, FlowCall]
         </div>
         <div className="lanes" data-sel={sel}>
           {calls.map((c, i) => (
-            <Lane key={c.id} c={c} i={i} on={sel === i} onPick={() => setSel(i)} />
+            <Lane key={c.id} c={c} i={i} on={sel === i} onPick={() => setSel(i)} repUrl={repUrl} />
           ))}
         </div>
         <p className="cut-note">

@@ -5438,3 +5438,16 @@ html:has(.deck) {
     animation: none;
   }
 }
+.rep {
+  margin: 0.15rem 0 0;
+  font-size: 0.86rem;
+  color: var(--lime);
+}
+.rep span {
+  font-family: var(--f-label);
+  font-size: 0.62rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  margin-right: 0.35rem;
+}
