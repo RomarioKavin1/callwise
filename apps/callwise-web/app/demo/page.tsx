@@ -56,7 +56,7 @@ export default async function Demo({ searchParams }: { searchParams: Promise<{ a
   const seller = calls[0]?.sellerEns ?? null;
   return (
     <>
-      <TopBar root={root} page="how" source="live" />
+      <TopBar root={root} page="demo" source="live" />
       <main className="demo">
         {calls.length === 2 ? (
           <DemoFlow calls={calls as [FlowCall, FlowCall]} sellerProfile={seller ? ensProfile(seller) : null} />

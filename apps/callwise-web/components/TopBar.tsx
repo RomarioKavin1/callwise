@@ -4,7 +4,7 @@ import { content } from "@/lib/content";
 import type { Source } from "@/lib/types";
 import { SourceTag } from "./bits";
 
-type Page = "home" | "how" | "pitch";
+type Page = "home" | "how" | "pitch" | "demo";
 
 // A floating row of dark glass pills: logo, sections and pages, the ENS root as a "search" pill, live state.
 // On the home page the section links are in-page anchors; elsewhere they lead back to it.
@@ -36,6 +36,10 @@ export function TopBar({ source, root, page = "home", over }: { source?: Source;
         <span aria-hidden="true">✦</span>
         <Link href="/pitch" aria-current={page === "pitch" ? "page" : undefined}>
           {n.pitch}
+        </Link>
+        <span aria-hidden="true">✦</span>
+        <Link href="/demo" aria-current={page === "demo" ? "page" : undefined}>
+          Demo
         </Link>
         <span aria-hidden="true" className="nav-sec">
           ✦
